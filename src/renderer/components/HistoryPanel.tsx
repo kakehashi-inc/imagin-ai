@@ -586,13 +586,9 @@ export default function HistoryPanel() {
                                         }}
                                     >
                                         {entry.mediaType === 'voice' ? (
-                                            <RecordVoiceOverIcon
-                                                sx={{ fontSize: 48, color: 'text.disabled' }}
-                                            />
+                                            <RecordVoiceOverIcon sx={{ fontSize: 48, color: 'text.disabled' }} />
                                         ) : entry.mediaType === 'music' ? (
-                                            <MusicNoteIcon
-                                                sx={{ fontSize: 48, color: 'text.disabled' }}
-                                            />
+                                            <MusicNoteIcon sx={{ fontSize: 48, color: 'text.disabled' }} />
                                         ) : thumbUrl ? (
                                             <Box
                                                 component='img'
@@ -669,37 +665,81 @@ export default function HistoryPanel() {
                                         </Typography>
                                         <Box sx={{ mt: 0.5, display: 'flex', justifyContent: 'space-between' }}>
                                             <Box sx={{ display: 'flex', flexDirection: 'column' }}>
-                                                <Typography variant='caption' color='text.secondary' sx={{ fontSize: '0.6rem', lineHeight: 1.3 }}>
+                                                <Typography
+                                                    variant='caption'
+                                                    color='text.secondary'
+                                                    sx={{ fontSize: '0.6rem', lineHeight: 1.3 }}
+                                                >
                                                     {entry.modelDisplayName}
                                                 </Typography>
                                                 {entry.mediaType === 'music' || entry.mediaType === 'voice' ? (
-                                                    <Typography variant='caption' color='text.secondary' sx={{ fontSize: '0.6rem', lineHeight: 1.3 }}>
-                                                        {(entry.generatedImagePaths[0]?.toLowerCase().split('.').pop() ?? 'mp3').toUpperCase()}
+                                                    <Typography
+                                                        variant='caption'
+                                                        color='text.secondary'
+                                                        sx={{ fontSize: '0.6rem', lineHeight: 1.3 }}
+                                                    >
+                                                        {(
+                                                            entry.generatedImagePaths[0]
+                                                                ?.toLowerCase()
+                                                                .split('.')
+                                                                .pop() ?? 'mp3'
+                                                        ).toUpperCase()}
                                                     </Typography>
                                                 ) : entry.mediaType === 'video' && entry.gemini?.videoDuration ? (
-                                                    <Typography variant='caption' color='text.secondary' sx={{ fontSize: '0.6rem', lineHeight: 1.3 }}>
-                                                        {entry.gemini.videoDuration}s {entry.gemini.videoResolution ?? ''}
+                                                    <Typography
+                                                        variant='caption'
+                                                        color='text.secondary'
+                                                        sx={{ fontSize: '0.6rem', lineHeight: 1.3 }}
+                                                    >
+                                                        {entry.gemini.videoDuration}s{' '}
+                                                        {entry.gemini.videoResolution ?? ''}
                                                     </Typography>
                                                 ) : entry.imageWidth && entry.imageHeight ? (
-                                                    <Typography variant='caption' color='text.secondary' sx={{ fontSize: '0.6rem', lineHeight: 1.3 }}>
+                                                    <Typography
+                                                        variant='caption'
+                                                        color='text.secondary'
+                                                        sx={{ fontSize: '0.6rem', lineHeight: 1.3 }}
+                                                    >
                                                         {entry.imageWidth} x {entry.imageHeight}
                                                     </Typography>
                                                 ) : null}
                                                 {entry.fileSize != null ? (
-                                                    <Typography variant='caption' color='text.secondary' sx={{ fontSize: '0.6rem', lineHeight: 1.3 }}>
+                                                    <Typography
+                                                        variant='caption'
+                                                        color='text.secondary'
+                                                        sx={{ fontSize: '0.6rem', lineHeight: 1.3 }}
+                                                    >
                                                         {formatFileSize(entry.fileSize)}
                                                     </Typography>
                                                 ) : null}
                                             </Box>
-                                            <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
-                                                <Typography variant='caption' color='text.secondary' sx={{ fontSize: '0.6rem', lineHeight: 1.3 }}>
+                                            <Box
+                                                sx={{
+                                                    display: 'flex',
+                                                    flexDirection: 'column',
+                                                    alignItems: 'flex-end',
+                                                }}
+                                            >
+                                                <Typography
+                                                    variant='caption'
+                                                    color='text.secondary'
+                                                    sx={{ fontSize: '0.6rem', lineHeight: 1.3 }}
+                                                >
                                                     {new Date(entry.updatedAt).toLocaleDateString()}
                                                 </Typography>
-                                                <Typography variant='caption' color='text.secondary' sx={{ fontSize: '0.6rem', lineHeight: 1.3 }}>
+                                                <Typography
+                                                    variant='caption'
+                                                    color='text.secondary'
+                                                    sx={{ fontSize: '0.6rem', lineHeight: 1.3 }}
+                                                >
                                                     {new Date(entry.updatedAt).toLocaleTimeString()}
                                                 </Typography>
                                                 {entry.elapsedMs != null && (
-                                                    <Typography variant='caption' color='text.secondary' sx={{ fontSize: '0.6rem', lineHeight: 1.3 }}>
+                                                    <Typography
+                                                        variant='caption'
+                                                        color='text.secondary'
+                                                        sx={{ fontSize: '0.6rem', lineHeight: 1.3 }}
+                                                    >
                                                         ({formatElapsedTime(entry.elapsedMs)})
                                                     </Typography>
                                                 )}
@@ -730,11 +770,17 @@ export default function HistoryPanel() {
                 open={contextMenu !== null}
                 onClose={handleCloseContextMenu}
                 anchorReference='anchorPosition'
-                anchorPosition={
-                    contextMenu ? { top: contextMenu.mouseY, left: contextMenu.mouseX } : undefined
-                }
+                anchorPosition={contextMenu ? { top: contextMenu.mouseY, left: contextMenu.mouseX } : undefined}
             >
-                <MenuItem onClick={handleAddToPrompt} disabled={!supportsImageInput || contextMenu?.entry?.mediaType === 'video' || contextMenu?.entry?.mediaType === 'music' || contextMenu?.entry?.mediaType === 'voice'}>
+                <MenuItem
+                    onClick={handleAddToPrompt}
+                    disabled={
+                        !supportsImageInput ||
+                        contextMenu?.entry?.mediaType === 'video' ||
+                        contextMenu?.entry?.mediaType === 'music' ||
+                        contextMenu?.entry?.mediaType === 'voice'
+                    }
+                >
                     {t('contextMenu.addToPrompt')}
                 </MenuItem>
                 <MenuItem onClick={handleSaveAs}>{t('contextMenu.saveAs')}</MenuItem>

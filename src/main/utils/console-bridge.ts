@@ -9,9 +9,21 @@ export function setMainWindow(window: BrowserWindow | null) {
     mainWindow = window;
 }
 
+// True while the main window still has a live renderer to receive messages.
+// Sending to a crashed or killed renderer makes Electron emit an IPC warning,
+// and that warning is printed through the wrapped console, which would send
+// again and repeat without end.
+function canSendToRenderer(window: BrowserWindow | null): window is BrowserWindow {
+    if (!window || window.isDestroyed()) {
+        return false;
+    }
+    const contents = window.webContents;
+    return !contents.isDestroyed() && !contents.isCrashed();
+}
+
 function sendToRenderer(level: 'log' | 'error' | 'warn' | 'info' | 'debug', ...args: unknown[]) {
     // Send to renderer process for DevTools output
-    if (mainWindow && !mainWindow.isDestroyed()) {
+    if (canSendToRenderer(mainWindow)) {
         try {
             // Serialize arguments for IPC (handle objects, errors, etc.)
             const serializedArgs = args.map(arg => {

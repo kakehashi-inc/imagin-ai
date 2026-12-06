@@ -80,9 +80,7 @@ export default function PromptPanel() {
         e.preventDefault();
         if (!supportsImageInput) return;
         const files = Array.from(e.dataTransfer.files);
-        const imagePaths = files
-            .filter(f => /\.(png|jpe?g|webp)$/i.test(f.name))
-            .map(f => f.path);
+        const imagePaths = files.filter(f => /\.(png|jpe?g|webp)$/i.test(f.name)).map(f => f.path);
         if (imagePaths.length > 0) {
             addReferenceImages(imagePaths);
         }
@@ -295,9 +293,7 @@ export default function PromptPanel() {
                 </>
             )}
 
-            {supportsAudioTags && (
-                <AudioTagsDialog open={audioTagsOpen} onClose={() => setAudioTagsOpen(false)} />
-            )}
+            {supportsAudioTags && <AudioTagsDialog open={audioTagsOpen} onClose={() => setAudioTagsOpen(false)} />}
         </Box>
     );
 }

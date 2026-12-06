@@ -89,7 +89,10 @@ export default function TitleBar({ onOpenSettings }: Props) {
         const providerOpts = options.filter(o => o.provider === provider);
         if (providerOpts.length === 0) continue;
         menuItems.push(
-            <ListSubheader key={`hdr-${provider}`} sx={{ lineHeight: '32px', display: 'flex', alignItems: 'center', gap: 0.75 }}>
+            <ListSubheader
+                key={`hdr-${provider}`}
+                sx={{ lineHeight: '32px', display: 'flex', alignItems: 'center', gap: 0.75 }}
+            >
                 <ProviderIcon provider={provider} fontSize='small' />
                 <span>{t(`titleBar.apiKey.group.${provider}`)}</span>
             </ListSubheader>

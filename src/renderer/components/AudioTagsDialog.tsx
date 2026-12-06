@@ -65,9 +65,7 @@ export default function AudioTagsDialog({ open, onClose }: Props) {
 
     return (
         <Dialog open={open} onClose={onClose} maxWidth='md' fullWidth scroll='paper'>
-            <DialogTitle
-                sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', pr: 1 }}
-            >
+            <DialogTitle sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', pr: 1 }}>
                 <span>{t('audioTags.dialog.title')}</span>
                 <IconButton size='small' onClick={onClose} aria-label={t('audioTags.dialog.close')}>
                     <CloseIcon fontSize='small' />

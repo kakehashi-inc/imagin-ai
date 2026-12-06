@@ -123,20 +123,15 @@ export default function ParameterPanel() {
     const isVoiceModel = currentModel?.mediaType === 'voice';
 
     // Model list is filtered by provider (complete switch per user requirement).
-    const filteredModels = useMemo(
-        () => MODEL_DEFINITIONS.filter(m => m.provider === provider),
-        [provider]
-    );
+    const filteredModels = useMemo(() => MODEL_DEFINITIONS.filter(m => m.provider === provider), [provider]);
 
     const maxImages = currentModel?.maxImages ?? 1;
 
     // Capability-driven gating using the provider-specific sub-object.
     const showAspectRatio = isGemini && (currentModel?.gemini?.supportedAspectRatios?.length ?? 0) > 0;
     const showGeminiQuality = isGemini && (currentModel?.gemini?.supportedQualities?.length ?? 0) > 0;
-    const showDuration =
-        isGemini && isVideoModel && (currentModel?.gemini?.supportedDurations?.length ?? 0) > 0;
-    const showResolution =
-        isGemini && isVideoModel && (currentModel?.gemini?.supportedResolutions?.length ?? 0) > 0;
+    const showDuration = isGemini && isVideoModel && (currentModel?.gemini?.supportedDurations?.length ?? 0) > 0;
+    const showResolution = isGemini && isVideoModel && (currentModel?.gemini?.supportedResolutions?.length ?? 0) > 0;
     const showNumberOfImages = maxImages > 1;
 
     // OpenAI capability flag. supportsBackground === false hides the
@@ -153,9 +148,7 @@ export default function ParameterPanel() {
         for (const group of GEMINI_ASPECT_RATIO_GROUP_ORDER) {
             const groupItems = supported.filter(opt => opt.group === group);
             if (groupItems.length === 0) continue;
-            items.push(
-                <ListSubheader key={`group-${group}`}>{t(`gemini.aspectRatio.group.${group}`)}</ListSubheader>
-            );
+            items.push(<ListSubheader key={`group-${group}`}>{t(`gemini.aspectRatio.group.${group}`)}</ListSubheader>);
             for (const opt of groupItems) {
                 items.push(
                     <MenuItem key={opt.value} value={opt.value}>
@@ -177,8 +170,7 @@ export default function ParameterPanel() {
     // Quality tiers are also per model: earlier GPT Image models stop at high.
     const supportedOpenAIQualities = currentModel?.openai?.supportedQualities ?? [];
     const visibleQualityOptions = OPENAI_QUALITY_OPTIONS.filter(v => supportedOpenAIQualities.includes(v));
-    const isSizeAllowed = (value: OpenAIImageSize): boolean =>
-        editMode ? editAllowedSizes.includes(value) : true;
+    const isSizeAllowed = (value: OpenAIImageSize): boolean => (editMode ? editAllowedSizes.includes(value) : true);
 
     // When the user enables edit mode while a now-disallowed size is selected,
     // snap to the first allowed one so the request body never carries a value
@@ -197,9 +189,7 @@ export default function ParameterPanel() {
         f => !(openai.background === 'transparent' && f === 'jpeg')
     );
 
-    const highlightedCostRowIndex = isOpenAI
-        ? matchOpenAICostRowIndex(currentModel?.costLabel, openai.size)
-        : -1;
+    const highlightedCostRowIndex = isOpenAI ? matchOpenAICostRowIndex(currentModel?.costLabel, openai.size) : -1;
 
     return (
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -313,9 +303,7 @@ export default function ParameterPanel() {
                     const highlightInTail =
                         collapsible &&
                         highlightedCostRowIndex >= COLLAPSED_LIMIT &&
-                        (isOpenAI
-                            ? highlightedCostRowIndex < rows.length
-                            : highlightedCostRowIndex < rows.length);
+                        (isOpenAI ? highlightedCostRowIndex < rows.length : highlightedCostRowIndex < rows.length);
                     const expanded = !collapsible || costExpanded || highlightInTail;
                     const head = rows.slice(0, COLLAPSED_LIMIT);
                     const tail = rows.slice(COLLAPSED_LIMIT);
@@ -574,10 +562,7 @@ export default function ParameterPanel() {
                         <Typography variant='body2' color='text.secondary'>
                             {t(isVideoModel ? 'numberOfVideos.label' : 'numberOfImages.label')}: {numberOfImages}
                         </Typography>
-                        <Tooltip
-                            title={t(isVideoModel ? 'numberOfVideos.warning' : 'numberOfImages.warning')}
-                            arrow
-                        >
+                        <Tooltip title={t(isVideoModel ? 'numberOfVideos.warning' : 'numberOfImages.warning')} arrow>
                             <InfoIcon sx={{ fontSize: 16, color: 'text.disabled' }} />
                         </Tooltip>
                     </Box>

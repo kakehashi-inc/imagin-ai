@@ -24,13 +24,7 @@ import {
 } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '../stores/app-store';
-import type {
-    ApiKeySlot,
-    ApiKeysData,
-    ApiKeyTestStatus,
-    ApiProvider,
-    ProviderKeySet,
-} from '../../shared/types';
+import type { ApiKeySlot, ApiKeysData, ApiKeyTestStatus, ApiProvider, ProviderKeySet } from '../../shared/types';
 import { API_KEY_CUSTOM_MAX, API_KEY_SCHEMA_VERSION, makeApiKeyId, parseApiKeyId } from '../../shared/constants';
 import type { AppLanguage, AppTheme } from '../../shared/types';
 import ProviderIcon from './ProviderIcon';
@@ -90,7 +84,9 @@ type ProviderApiKeySectionProps = {
     visibility: Record<string, boolean>;
     onToggleVisibility: (slotId: string) => void;
     customErrors: Record<number, { title?: boolean; key?: boolean }>;
-    setCustomErrors: React.Dispatch<React.SetStateAction<Record<string, Record<number, { title?: boolean; key?: boolean }>>>>;
+    setCustomErrors: React.Dispatch<
+        React.SetStateAction<Record<string, Record<number, { title?: boolean; key?: boolean }>>>
+    >;
     testingSlot: string | null;
     onTestKey: (slotId: string, rawKey: string, provider: ApiProvider) => void;
     apiKeyStatus: ApiKeyStatusState | null;
@@ -123,13 +119,9 @@ function ProviderApiKeySection(props: ProviderApiKeySectionProps) {
     const showFreeTier = provider === 'gemini';
 
     const slotIdFor = (kind: 'default' | 'freeTier' | 'custom', index?: number): string =>
-        makeApiKeyId(
-            provider,
-            kind === 'custom' ? (`custom:${index ?? 0}` as const) : kind
-        );
+        makeApiKeyId(provider, kind === 'custom' ? (`custom:${index ?? 0}` as const) : kind);
 
-    const updateDefault = (patch: Partial<ApiKeySlot>) =>
-        onChange({ ...set, default: { ...set.default, ...patch } });
+    const updateDefault = (patch: Partial<ApiKeySlot>) => onChange({ ...set, default: { ...set.default, ...patch } });
     const updateFreeTier = (patch: Partial<ApiKeySlot>) =>
         onChange({ ...set, freeTier: { ...set.freeTier, ...patch } });
     const updateCustom = (index: number, patch: Partial<ApiKeySlot>) => {
@@ -242,12 +234,7 @@ function ProviderApiKeySection(props: ProviderApiKeySectionProps) {
     const renderStatusForSlot = (slotId: string) => {
         if (!apiKeyStatus || apiKeyStatus.slotId !== slotId) return null;
         return (
-            <Alert
-                severity={apiKeyStatus.type}
-                sx={{ mt: 1 }}
-                variant='outlined'
-                onClose={onClearStatus}
-            >
+            <Alert severity={apiKeyStatus.type} sx={{ mt: 1 }} variant='outlined' onClose={onClearStatus}>
                 <Box>
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                         <span>{apiKeyStatus.message}</span>
@@ -461,8 +448,7 @@ export default function SettingsPage({ onClose }: Props) {
         await setTheme(theme);
     };
 
-    const toggleVisibility = (slotId: string) =>
-        setKeyVisibility(prev => ({ ...prev, [slotId]: !prev[slotId] }));
+    const toggleVisibility = (slotId: string) => setKeyVisibility(prev => ({ ...prev, [slotId]: !prev[slotId] }));
 
     const handleSaveAll = async () => {
         // Validation: custom keys require both title and key. Run per provider so
@@ -559,12 +545,7 @@ export default function SettingsPage({ onClose }: Props) {
     const renderStatusForAll = () => {
         if (!apiKeyStatus || apiKeyStatus.slotId !== 'all') return null;
         return (
-            <Alert
-                severity={apiKeyStatus.type}
-                sx={{ mt: 1 }}
-                variant='outlined'
-                onClose={() => setApiKeyStatus(null)}
-            >
+            <Alert severity={apiKeyStatus.type} sx={{ mt: 1 }} variant='outlined' onClose={() => setApiKeyStatus(null)}>
                 {apiKeyStatus.message}
             </Alert>
         );
@@ -666,11 +647,7 @@ export default function SettingsPage({ onClose }: Props) {
                                 {t('settings.apiKey.hintGeminiLink')}
                             </Link>
                             {t('settings.apiKey.hintMiddle')}
-                            <Link
-                                href='https://platform.openai.com/api-keys'
-                                target='_blank'
-                                rel='noopener noreferrer'
-                            >
+                            <Link href='https://platform.openai.com/api-keys' target='_blank' rel='noopener noreferrer'>
                                 {t('settings.apiKey.hintOpenaiLink')}
                             </Link>
                             {t('settings.apiKey.hintSuffix')}
