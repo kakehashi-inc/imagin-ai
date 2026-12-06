@@ -23,9 +23,9 @@ Key features:
 
 ## 2. Supported OS
 
-- Windows 10/11
-- macOS 10.15+
-- Linux (Debian-based / RHEL-based)
+- Windows 10/11 (x64 / arm64)
+- macOS 13 Ventura or later (Intel / Apple Silicon)
+- Linux (x64 / arm64): Debian-based / RHEL-based distributions still supported by their vendor
 
 Note: This project does not perform code signing on Windows. If SmartScreen displays a warning, select "More info" then "Run anyway".
 
@@ -33,7 +33,7 @@ Note: This project does not perform code signing on Windows. If SmartScreen disp
 
 ### Prerequisites
 
-- Node.js 22.x or higher
+- Node.js 22.12 or higher
 - yarn 4
 - Git
 

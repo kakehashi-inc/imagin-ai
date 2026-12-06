@@ -7,5 +7,5 @@
     "rootDir": "./src"
   },
   "include": ["./src/main/**/*", "./src/shared/**/*", "./src/preload/**/*"],
-  "exclude": ["./node_modules", "./dist", "./release", "./src/renderer/**/*"]
+  "exclude": ["./node_modules", "./dist", "./release", "./src/renderer/**/*", "./src/**/*.test.ts", "./src/**/*.test.tsx"]
 }

@@ -23,9 +23,9 @@ ImaginAIは、AI画像・動画・音楽・音声生成APIを専用GUIで操作�
 
 ## 2. 対応OS
 
-- Windows 10/11
-- macOS 10.15+
-- Linux (Debian系/RHEL系)
+- Windows 10/11 (x64 / arm64)
+- macOS 13 Ventura 以降 (Intel / Apple Silicon)
+- Linux (x64 / arm64): 配布元のサポートが継続している Debian系/RHEL系ディストリビューション
 
 注記: 本プロジェクトは Windows ではコード署名を行っていません。SmartScreen が警告を表示する場合は「詳細情報」→「実行」を選択してください。
 
@@ -33,7 +33,7 @@ ImaginAIは、AI画像・動画・音楽・音声生成APIを専用GUIで操作�
 
 ### 必要要件
 
-- Node.js 22.x以上
+- Node.js 22.12以上
 - yarn 4
 - Git
 
