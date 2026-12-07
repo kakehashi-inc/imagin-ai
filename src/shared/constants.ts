@@ -122,7 +122,7 @@ export const DEFAULT_OPENAI_MODEL_ID = 'gpt-image-2-flare';
 // https://developers.openai.com/api/docs/pricing, and
 // https://developers.openai.com/api/docs/guides/image-generation
 // (re-verified November 2026). Both providers' costLabel values were captured on this date.
-export const COST_REFERENCE_DATE = '2026.11.19';
+export const COST_REFERENCE_DATE = '2026.12.07';
 
 // --- Resolution options (Gemini video) ---
 // Each model narrows this list through `gemini.supportedResolutions`.

@@ -31,7 +31,8 @@ function parseSize(size: OpenAIImageSize): { width: number; height: number } {
 // calculator does: a patch grid whose long side is the quality coefficient and
 // whose short side is that coefficient scaled by the aspect ratio (half-way
 // values round to even), then ceil(grid area * (2M + pixels) / 4M), then the
-// profile's per-tier multiplier. Returns null for a tier the profile lacks.
+// profile's per-tier multiplier rounded up to a whole token. Returns null for a
+// tier the profile lacks.
 function estimateOutputTokens(
     profile: OpenAICostProfile,
     size: OpenAIImageSize,
@@ -49,7 +50,7 @@ function estimateOutputTokens(
     const gridArea = width >= height ? coefficient * shortPatches : shortPatches * coefficient;
     const tokens = Math.ceil((gridArea * (2_000_000 + width * height)) / 4_000_000);
     const multiplier = multipliers?.[quality];
-    return multiplier === undefined ? tokens : Math.round(tokens * multiplier);
+    return multiplier === undefined ? tokens : Math.ceil(tokens * multiplier);
 }
 
 // Dollar amount rounded to three decimals, the precision OpenAI's own tables use.

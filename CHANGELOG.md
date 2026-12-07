@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-07
+
+### Changed
+
+- Reference prices and model availability were re-checked against the providers' current price lists and deprecation schedules; every model offered remains current, and the reference date is now 2026.12.07.
+
+### Fixed
+
+- **GPT Image 2.6**: the per-image price estimate now follows OpenAI's own cost calculator exactly. The displayed prices are unchanged.
+
 ## [0.7.1] - 2026-11-19
 
 ### Added
