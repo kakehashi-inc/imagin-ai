@@ -3,11 +3,15 @@ import type {
     ApiErrorDetail,
     ApiProvider,
     GeminiAspectRatio,
+    GeminiImageBackground,
+    GeminiImageTask,
     GeminiQuality,
+    GeminiThinkingLevel,
     GeminiVideoDuration,
     GeminiVideoResolution,
     GenerationParams,
     GenerationProgress,
+    ModelDefinition,
     OpenAIBackground,
     OpenAIComplexity,
     OpenAIImageQuality,
@@ -17,8 +21,11 @@ import type {
 } from '../../shared/types';
 import {
     DEFAULT_GEMINI_ASPECT_RATIO,
+    DEFAULT_GEMINI_IMAGE_BACKGROUND,
+    DEFAULT_GEMINI_IMAGE_TASK,
     DEFAULT_GEMINI_MODEL_ID,
     DEFAULT_GEMINI_QUALITY,
+    DEFAULT_GEMINI_THINKING_LEVEL,
     DEFAULT_GEMINI_VIDEO_DURATION,
     DEFAULT_GEMINI_VIDEO_RESOLUTION,
     DEFAULT_NUMBER_OF_IMAGES,
@@ -33,6 +40,8 @@ import {
     GEMINI_TTS_DEFAULT_VOICE,
     GEMINI_TTS_STYLE_CUSTOM_ID,
     MODEL_DEFINITIONS,
+    resolveGeminiImageTask,
+    resolveGeminiQualities,
     resolveMaxReferenceImages,
     resolveRestoreModelId,
 } from '../../shared/constants';
@@ -59,6 +68,18 @@ function clampResolution(value: GeminiVideoResolution, supported?: GeminiVideoRe
     return supported.includes(DEFAULT_GEMINI_VIDEO_RESOLUTION) ? DEFAULT_GEMINI_VIDEO_RESOLUTION : supported[0];
 }
 
+// Keeps an output size the model offers under the given image task; otherwise
+// falls back to the first one offered.
+function clampQuality(
+    value: GeminiQuality,
+    modelDef: ModelDefinition | undefined,
+    task: GeminiImageTask
+): GeminiQuality {
+    const choices = resolveGeminiQualities(modelDef, task);
+    if (choices.length === 0 || choices.includes(value)) return value;
+    return choices[0];
+}
+
 // =============================================================================
 // State shape
 // =============================================================================
@@ -75,6 +96,9 @@ type GeminiParamsState = {
     styleSelection: string;
     styleInstruction: string;
     voice: string;
+    imageTask: GeminiImageTask;
+    thinkingLevel: GeminiThinkingLevel;
+    background: GeminiImageBackground;
 };
 
 type OpenAIParamsState = {
@@ -117,6 +141,9 @@ type GenerationState = {
     setGeminiStyleSelection: (id: string) => void;
     setGeminiStyleInstruction: (instruction: string) => void;
     setGeminiVoice: (voice: string) => void;
+    setGeminiImageTask: (imageTask: GeminiImageTask) => void;
+    setGeminiThinkingLevel: (thinkingLevel: GeminiThinkingLevel) => void;
+    setGeminiBackground: (background: GeminiImageBackground) => void;
 
     // OpenAI setters
     setOpenAISize: (size: OpenAIImageSize) => void;
@@ -151,6 +178,9 @@ function initialGemini(): GeminiParamsState {
         styleSelection: GEMINI_TTS_DEFAULT_STYLE,
         styleInstruction: GEMINI_TTS_DEFAULT_STYLE,
         voice: GEMINI_TTS_DEFAULT_VOICE,
+        imageTask: DEFAULT_GEMINI_IMAGE_TASK,
+        thinkingLevel: DEFAULT_GEMINI_THINKING_LEVEL,
+        background: DEFAULT_GEMINI_IMAGE_BACKGROUND,
     };
 }
 
@@ -226,12 +256,13 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
             const aspectRatio = g?.supportedAspectRatios?.includes(state.gemini.aspectRatio)
                 ? state.gemini.aspectRatio
                 : (g?.supportedAspectRatios?.[0] ?? DEFAULT_GEMINI_ASPECT_RATIO);
-            const quality = g?.supportedQualities?.includes(state.gemini.quality)
-                ? state.gemini.quality
-                : (g?.supportedQualities?.[0] ?? DEFAULT_GEMINI_QUALITY);
+            // A model without the current image task falls back to ordinary
+            // generation; the output size is then clamped for that task.
+            const imageTask = resolveGeminiImageTask(modelDef, state.gemini.imageTask);
+            const quality = clampQuality(state.gemini.quality, modelDef, imageTask);
             const duration = clampDuration(state.gemini.duration, g?.supportedDurations);
             const resolution = clampResolution(state.gemini.resolution, g?.supportedResolutions);
-            gemini = { ...state.gemini, aspectRatio, quality, duration, resolution };
+            gemini = { ...state.gemini, aspectRatio, quality, duration, resolution, imageTask };
         } else {
             const o = modelDef.openai;
             const size = o?.supportedSizes.includes(state.openai.size)
@@ -254,8 +285,13 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
         const cappedThumbs = new Map(state.referenceImageThumbnails);
         for (const p of state.referenceImagePaths.slice(maxRefs)) cappedThumbs.delete(p);
 
-        // editMode only makes sense when there are references AND the model supports edit.
-        const editMode = state.editMode && cappedRefs.length > 0 && Boolean(modelDef.supportsImageEdit);
+        // editMode only makes sense when there are references AND the model
+        // supports edit. Upscaling takes the attached images as they are.
+        const editMode =
+            state.editMode &&
+            cappedRefs.length > 0 &&
+            Boolean(modelDef.supportsImageEdit) &&
+            resolveGeminiImageTask(modelDef, gemini.imageTask) !== 'upscale';
 
         set({
             provider,
@@ -320,6 +356,20 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
         }));
     },
     setGeminiVoice: (voice: string) => set(s => ({ gemini: { ...s.gemini, voice } })),
+    setGeminiImageTask: (imageTask: GeminiImageTask) => {
+        // Upscaling offers only 2K and larger and works on the attached images
+        // as they are, so the size is clamped and edit mode is turned off.
+        const state = get();
+        const modelDef = MODEL_DEFINITIONS.find(m => m.id === state.model);
+        const quality = clampQuality(state.gemini.quality, modelDef, imageTask);
+        set({
+            gemini: { ...state.gemini, imageTask, quality },
+            editMode: imageTask === 'upscale' ? false : state.editMode,
+        });
+    },
+    setGeminiThinkingLevel: (thinkingLevel: GeminiThinkingLevel) =>
+        set(s => ({ gemini: { ...s.gemini, thinkingLevel } })),
+    setGeminiBackground: (background: GeminiImageBackground) => set(s => ({ gemini: { ...s.gemini, background } })),
 
     setOpenAISize: (size: OpenAIImageSize) => set(s => ({ openai: { ...s.openai, size } })),
     setOpenAIQuality: (quality: OpenAIImageQuality) => set(s => ({ openai: { ...s.openai, quality } })),
@@ -419,15 +469,19 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
                 g.aspectRatio && (!gd?.supportedAspectRatios || gd.supportedAspectRatios.includes(g.aspectRatio))
                     ? g.aspectRatio
                     : (gd?.supportedAspectRatios?.[0] ?? state.gemini.aspectRatio);
-            const quality =
-                g.quality && (!gd?.supportedQualities || gd.supportedQualities.includes(g.quality))
-                    ? g.quality
-                    : (gd?.supportedQualities?.[0] ?? state.gemini.quality);
+            // Entries without an image task are ordinary generations.
+            const imageTask = resolveGeminiImageTask(modelDef, g.imageTask);
+            const quality = clampQuality(g.quality ?? state.gemini.quality, modelDef, imageTask);
             gemini = {
                 ...state.gemini,
                 negativePrompt: g.negativePrompt ?? state.gemini.negativePrompt,
-                aspectRatio,
+                // Upscaling keeps the source aspect ratio, so an upscale entry
+                // leaves the current selection unchanged.
+                aspectRatio: imageTask === 'upscale' ? state.gemini.aspectRatio : aspectRatio,
                 quality,
+                imageTask,
+                thinkingLevel: g.thinkingLevel ?? state.gemini.thinkingLevel,
+                background: g.background ?? state.gemini.background,
                 // Values outside the resolved model's range (e.g. from a retired
                 // model) snap to the nearest supported setting.
                 duration: clampDuration(g.duration ?? state.gemini.duration, gd?.supportedDurations),
@@ -483,8 +537,13 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
             const existing = state.referenceImageThumbnails.get(p);
             if (existing) referenceImageThumbnails.set(p, existing);
         }
-        // editMode requires both the model to support it AND at least one ref.
-        const editMode = requestedEditMode && referenceImagePaths.length > 0 && Boolean(modelDef?.supportsImageEdit);
+        // editMode requires both the model to support it AND at least one ref,
+        // and does not apply to upscaling.
+        const editMode =
+            requestedEditMode &&
+            referenceImagePaths.length > 0 &&
+            Boolean(modelDef?.supportsImageEdit) &&
+            resolveGeminiImageTask(modelDef, gemini.imageTask) !== 'upscale';
 
         // Clamp the image count to the resolved model's cap (the successor of a
         // retired model may allow fewer than the original).
@@ -540,16 +599,32 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
                 // request and the history entry honest.
                 const hasDuration = isVideo && (modelDef?.gemini?.supportedDurations?.length ?? 0) > 0;
                 const hasResolution = isVideo && (modelDef?.gemini?.supportedResolutions?.length ?? 0) > 0;
+                // Nano Banana 3 settings are sent only to models that declare
+                // them, and only where they apply: upscaling takes no prompt and
+                // ignores thinking, and the background applies to ordinary
+                // generation alone.
+                const caps = modelDef?.gemini;
+                const imageTask = caps?.supportedImageTasks?.length
+                    ? resolveGeminiImageTask(modelDef, state.gemini.imageTask)
+                    : undefined;
+                const isUpscale = imageTask === 'upscale';
                 geminiSub = {
-                    negativePrompt: state.gemini.negativePrompt,
+                    negativePrompt: isUpscale ? '' : state.gemini.negativePrompt,
                     aspectRatio: state.gemini.aspectRatio,
                     quality: state.gemini.quality,
                     duration: hasDuration ? state.gemini.duration : undefined,
                     resolution: hasResolution ? state.gemini.resolution : undefined,
                     styleInstruction: isVoiceModel ? state.gemini.styleInstruction : undefined,
                     voice: isVoiceModel ? state.gemini.voice : undefined,
+                    imageTask,
+                    thinkingLevel: caps?.supportsThinkingLevel && !isUpscale ? state.gemini.thinkingLevel : undefined,
+                    background:
+                        caps?.supportsBackground && (imageTask ?? DEFAULT_GEMINI_IMAGE_TASK) === 'generate'
+                            ? state.gemini.background
+                            : undefined,
                 };
             }
+            const isUpscaleRequest = geminiSub?.imageTask === 'upscale';
             // Complexity is sent only to models that accept it, so the request
             // and the history entry carry exactly what applied.
             let openaiSub: GenerationParams['openai'] | undefined;
@@ -569,10 +644,10 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
             const params: GenerationParams = {
                 provider: state.provider,
                 model: state.model,
-                prompt: state.prompt,
+                prompt: isUpscaleRequest ? '' : state.prompt,
                 numberOfImages: state.numberOfImages,
                 referenceImagePaths: state.referenceImagePaths,
-                editMode: state.editMode,
+                editMode: isUpscaleRequest ? false : state.editMode,
                 gemini: geminiSub,
                 openai: openaiSub,
             };

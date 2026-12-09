@@ -39,7 +39,20 @@ export type GeminiAspectRatio =
 
 // Quality (Gemini image). '512px' is offered by no active model and appears
 // only on history entries and retired model definitions.
-export type GeminiQuality = '512px' | '1k' | '2k' | '4k';
+export type GeminiQuality = '512px' | '1k' | '2k' | '4k' | '8k';
+
+// Image task (Gemini image). 'generate' is ordinary prompt-driven generation
+// and editing; 'upscale' enlarges the attached images without a prompt; 'svg'
+// produces a layered SVG with a flattened PNG preview. Per-model availability
+// is declared via ModelDefinition.gemini.supportedImageTasks.
+export type GeminiImageTask = 'generate' | 'upscale' | 'svg';
+
+// How much the model reasons before rendering (Gemini image).
+export type GeminiThinkingLevel = 'minimal' | 'medium' | 'high';
+
+// Background of the generated image (Gemini image). 'auto' lets the model
+// decide; 'transparent' yields an RGBA PNG.
+export type GeminiImageBackground = 'auto' | 'opaque' | 'transparent';
 
 // Video duration in whole seconds (Gemini video). The range is the one the API
 // accepts for `response_format.duration`; per-model availability is declared
@@ -147,6 +160,17 @@ export type ModelDefinition = {
         supportedDurations?: GeminiVideoDuration[];
         supportedResolutions?: GeminiVideoResolution[];
         supportsAudioTags?: boolean;
+        // Image tasks the model accepts besides 'generate'. When omitted only
+        // ordinary generation is available.
+        supportedImageTasks?: GeminiImageTask[];
+        // Whether the model accepts generation_config.thinking_level. Default: false.
+        supportsThinkingLevel?: boolean;
+        // Whether the model accepts response_format.background. Default: false.
+        supportsBackground?: boolean;
+        // Whether one response can carry several images (layer decomposition,
+        // multi-object cutouts, upscaling several inputs, layered SVG). When
+        // false only the final image of each response is kept. Default: false.
+        returnsMultipleImages?: boolean;
     };
     // OpenAI-only block (set when provider === 'openai')
     openai?: {
@@ -192,6 +216,10 @@ export type GenerationParams = {
         // recorded on the history entry only (see HistoryEntry.gemini.seed).
         styleInstruction?: string;
         voice?: string;
+        // Set only for image models that declare the corresponding capability.
+        imageTask?: GeminiImageTask;
+        thinkingLevel?: GeminiThinkingLevel;
+        background?: GeminiImageBackground;
     };
     openai?: {
         size: OpenAIImageSize;
@@ -247,6 +275,12 @@ export type HistoryEntry = {
         audioTexts?: string[];
         styleInstruction?: string;
         voice?: string;
+        // Absent on entries made with models that do not offer the setting.
+        imageTask?: GeminiImageTask;
+        thinkingLevel?: GeminiThinkingLevel;
+        background?: GeminiImageBackground;
+        // Layered SVG saved next to the PNG preview (image task 'svg').
+        svgPath?: string;
 
         // --- Response metadata (stored only; not displayed) -------------------
         // generateContent diagnostics. Present only on entries made through

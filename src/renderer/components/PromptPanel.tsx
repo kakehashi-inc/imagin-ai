@@ -16,7 +16,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { useGenerationStore } from '../stores/generation-store';
 import { useAppStore } from '../stores/app-store';
-import { GEMINI_TTS_STYLE_CUSTOM_ID, MODEL_DEFINITIONS } from '../../shared/constants';
+import { GEMINI_TTS_STYLE_CUSTOM_ID, MODEL_DEFINITIONS, resolveGeminiImageTask } from '../../shared/constants';
 import AttachFileIcon from '@mui/icons-material/AttachFile';
 import CloseIcon from '@mui/icons-material/Close';
 import AudioTagsDialog from './AudioTagsDialog';
@@ -54,6 +54,9 @@ export default function PromptPanel() {
     const isMusicModel = currentModel?.mediaType === 'music';
     const isVoiceModel = currentModel?.mediaType === 'voice';
     const isVideoModel = currentModel?.mediaType === 'video';
+    // Upscaling sends the attached images alone: the prompt, negative prompt and
+    // edit mode do not apply.
+    const isUpscale = resolveGeminiImageTask(currentModel, gemini.imageTask) === 'upscale';
 
     const promptRef = React.useRef<HTMLTextAreaElement>(null);
     const [hasApiKey, setHasApiKey] = React.useState(true);
@@ -93,7 +96,7 @@ export default function PromptPanel() {
     // The edit-mode checkbox shows only when references are attached AND the
     // model supports image edit. Both conditions matter so the toggle never
     // appears in a state where the user can't act on it.
-    const showEditModeToggle = supportsImageEdit && referenceImagePaths.length > 0;
+    const showEditModeToggle = supportsImageEdit && referenceImagePaths.length > 0 && !isUpscale;
 
     return (
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -237,6 +240,8 @@ export default function PromptPanel() {
                     )}
                     value={prompt}
                     onChange={e => setPrompt(e.target.value)}
+                    disabled={isUpscale}
+                    helperText={isUpscale ? t('prompt.upscaleHint') : undefined}
                 />
                 <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mt: 0.5 }}>
                     <Typography variant='caption' color='text.secondary'>
@@ -275,7 +280,7 @@ export default function PromptPanel() {
             </Box>
 
             {/* Negative Prompt - hidden when model does not support it */}
-            {supportsNegativePrompt && (
+            {supportsNegativePrompt && !isUpscale && (
                 <>
                     <Typography variant='body2' sx={{ fontWeight: 500 }}>
                         {t('negativePrompt.label')}

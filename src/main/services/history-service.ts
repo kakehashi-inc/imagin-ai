@@ -12,6 +12,7 @@ import {
 } from '../../shared/constants';
 import { ensureHistoryDir, loadSettings } from './settings-service';
 import { extractImageThumbnail, extractVideoThumbnail } from './ffmpeg-service';
+import { pngHasAlpha } from '../utils/image-bytes';
 
 // =============================================================================
 // Directory helpers
@@ -230,6 +231,9 @@ function pickProviderSubObject(params: GenerationParams): Pick<HistoryEntry, 'ge
                 // surfaces a seed, it can be merged in at the call site.
                 styleInstruction: g.styleInstruction,
                 voice: g.voice,
+                imageTask: g.imageTask,
+                thinkingLevel: g.thinkingLevel,
+                background: g.background,
             },
         };
     }
@@ -286,26 +290,33 @@ export type HistoryItemMeta = {
 // Create one history entry per generated image. Filename extension is derived
 // from the response mimeType so JPEG/WebP outputs aren't mis-labeled as PNG.
 // `perItemMeta[i]` is merged onto entry[i] so response-side fields (usage,
-// interaction id, etc.) survive to the JSON file.
+// interaction id, etc.) survive to the JSON file. `outputs.mimeTypes[i]`
+// overrides `mimeType` for image i, and `outputs.svgs[i]` is written next to
+// it as `<id>.svg` and recorded as the entry's layered SVG.
 export function createHistoryEntries(
     params: GenerationParams,
     modelDisplayName: string,
     imageBuffers: Buffer[],
     mimeType: string,
     elapsedMs?: number,
-    perItemMeta?: HistoryItemMeta[]
+    perItemMeta?: HistoryItemMeta[],
+    outputs?: { mimeTypes?: string[]; svgs?: (Buffer | undefined)[] }
 ): HistoryEntry[] {
     invalidateCache();
     const now = new Date().toISOString();
     const entries: HistoryEntry[] = [];
 
     ensureDirs();
-    const ext = imageExtensionFromMime(mimeType);
 
     for (let i = 0; i < imageBuffers.length; i++) {
         const id = uuidv4();
+        const ext = imageExtensionFromMime(outputs?.mimeTypes?.[i] ?? mimeType);
         const imagePath = path.join(getImagesDir(), `${id}.${ext}`);
         fs.writeFileSync(imagePath, imageBuffers[i]);
+
+        const svg = outputs?.svgs?.[i];
+        const svgPath = svg ? path.join(getImagesDir(), `${id}.svg`) : undefined;
+        if (svg && svgPath) fs.writeFileSync(svgPath, svg);
 
         const thumbPath = path.join(getThumbDir(), `${id}.jpg`);
         generateThumbnail(imageBuffers[i], imagePath, thumbPath);
@@ -315,6 +326,7 @@ export function createHistoryEntries(
         const imageHeight = dimensions?.height ?? 0;
 
         const sub = mergePerItemMeta(pickProviderSubObject(params), perItemMeta?.[i]);
+        if (svgPath && sub.gemini) sub.gemini = { ...sub.gemini, svgPath };
 
         const entry: HistoryEntry = {
             id,
@@ -470,25 +482,6 @@ export function readImageDimensions(data: Buffer): { width: number; height: numb
     } catch {
         return null;
     }
-}
-
-// Whether a PNG can contain transparency: an alpha channel in the IHDR color
-// type (4 = gray + alpha, 6 = RGBA) or a tRNS chunk ahead of the image data.
-function pngHasAlpha(data: Buffer): boolean {
-    const PNG_SIGNATURE = '89504e470d0a1a0a';
-    if (data.length < 33 || data.toString('hex', 0, 8) !== PNG_SIGNATURE) return false;
-    const colorType = data[25];
-    if (colorType === 4 || colorType === 6) return true;
-    // Walk the chunks (length, type, data, CRC) until the image data starts.
-    let offset = 8;
-    while (offset + 8 <= data.length) {
-        const length = data.readUInt32BE(offset);
-        const type = data.toString('ascii', offset + 4, offset + 8);
-        if (type === 'tRNS') return true;
-        if (type === 'IDAT' || type === 'IEND') return false;
-        offset += 12 + length;
-    }
-    return false;
 }
 
 // Writes a JPEG thumbnail (long edge THUMBNAIL_SIZE) for a generated image.

@@ -1,9 +1,13 @@
 import fs from 'fs';
 import { GoogleGenAI } from '@google/genai';
+import type { Interactions } from '@google/genai';
 import type {
     ApiErrorDetail,
     GeminiAspectRatio,
+    GeminiImageBackground,
+    GeminiImageTask,
     GeminiQuality,
+    GeminiThinkingLevel,
     GeminiVideoResolution,
     GenerationParams,
     GenerationProgress,
@@ -22,9 +26,11 @@ import {
     REFERENCE_IMAGE_JPEG_QUALITY,
     REFERENCE_IMAGE_MAX_LONG_EDGE,
     resolveApiModelId,
+    resolveGeminiImageTask,
     resolveMaxReferenceImages,
 } from '../../shared/constants';
 import { encodePcmToMp3, wrapPcmAsWav } from './ffmpeg-service';
+import { isJpeg, isPng, pngHasAlpha } from '../utils/image-bytes';
 
 // =============================================================================
 // Errors
@@ -87,14 +93,24 @@ function appError(statusKey: string, diagnostic?: string): GeminiApiError {
 }
 
 // =============================================================================
-// Reference image preprocessing (decode -> downscale -> JPEG re-encode)
+// Reference image preprocessing
 // =============================================================================
 
-// Decodes a reference image (any format supported by Electron's nativeImage),
-// downscales it so the long edge is <= REFERENCE_IMAGE_MAX_LONG_EDGE while
-// preserving aspect ratio, then re-encodes as JPEG. Returning a single
-// canonical format keeps request payloads bounded regardless of source.
-function prepareReferenceImage(imgPath: string): { mimeType: string; base64: string } | null {
+// How a reference image is prepared for the request.
+//   standard: downscaled to REFERENCE_IMAGE_MAX_LONG_EDGE and re-encoded as
+//             JPEG; a transparent PNG stays PNG when `keepAlpha` is set so the
+//             model can preserve its alpha channel.
+//   upscale:  sent at full resolution. PNG and JPEG within the upscale input
+//             limit go out byte for byte; anything else is re-encoded as PNG,
+//             downscaled to that limit when larger.
+type ReferenceImageMode = { kind: 'standard'; keepAlpha: boolean } | { kind: 'upscale' };
+
+// Longest side the upscale task accepts for a source image (8192 x 8192 total).
+const UPSCALE_SOURCE_MAX_LONG_EDGE = 8192;
+
+// Decodes a reference image (any format supported by Electron's nativeImage)
+// and encodes it for the request according to `mode`.
+function prepareReferenceImage(imgPath: string, mode: ReferenceImageMode): { mimeType: string; base64: string } | null {
     try {
         const raw = fs.readFileSync(imgPath);
         // eslint-disable-next-line @typescript-eslint/no-require-imports -- lazy require so electron is only loaded when actually running in the main process
@@ -103,13 +119,21 @@ function prepareReferenceImage(imgPath: string): { mimeType: string; base64: str
         if (img.isEmpty()) return null;
         const size = img.getSize();
         const longEdge = Math.max(size.width, size.height);
-        if (longEdge > REFERENCE_IMAGE_MAX_LONG_EDGE) {
-            const scale = REFERENCE_IMAGE_MAX_LONG_EDGE / longEdge;
+        const maxLongEdge = mode.kind === 'upscale' ? UPSCALE_SOURCE_MAX_LONG_EDGE : REFERENCE_IMAGE_MAX_LONG_EDGE;
+
+        if (mode.kind === 'upscale' && longEdge <= maxLongEdge && (isPng(raw) || isJpeg(raw))) {
+            return { mimeType: isPng(raw) ? 'image/png' : 'image/jpeg', base64: raw.toString('base64') };
+        }
+        if (longEdge > maxLongEdge) {
+            const scale = maxLongEdge / longEdge;
             img = img.resize({
                 width: Math.round(size.width * scale),
                 height: Math.round(size.height * scale),
                 quality: 'best',
             });
+        }
+        if (mode.kind === 'upscale' || (mode.keepAlpha && pngHasAlpha(raw))) {
+            return { mimeType: 'image/png', base64: img.toPNG().toString('base64') };
         }
         const jpeg = img.toJPEG(REFERENCE_IMAGE_JPEG_QUALITY);
         return { mimeType: 'image/jpeg', base64: jpeg.toString('base64') };
@@ -143,6 +167,8 @@ export async function generateWithGemini(
 ): Promise<{
     buffers: Buffer[];
     mimeType: string;
+    perItemMimeTypes?: string[];
+    perItemSvgs?: (Buffer | undefined)[];
     audioTexts?: string[];
     perItemMeta?: GeminiResponseMeta[];
 }> {
@@ -248,12 +274,19 @@ type InteractionContentBlock = InteractionTextBlock | InteractionImageBlock;
 // union ends in a `{ [k: string]: any }` catch-all, so a misspelled field there
 // compiles and is then silently ignored by the API. Annotating our objects with
 // these instead turns that into a compile error. Accepted values per the SDK:
-//   image_size: '512' | '1K' | '2K' | '4K'
+//   image_size: '512' | '1K' | '2K' | '4K' | '8K'
+//   background (image): 'auto' | 'opaque' | 'transparent'
 //   mime_type (audio): 'audio/mp3' | 'audio/ogg_opus' | 'audio/l16' | 'audio/wav'
 //                      | 'audio/alaw' | 'audio/mulaw'
 //   resolution: '360p' | '720p' | '1080p' | '4k'
 //   duration: whole seconds with an 's' suffix, '3s' to '15s'
-type ImageResponseFormat = { type: 'image'; aspect_ratio: GeminiAspectRatio; image_size?: string };
+type ImageResponseFormat = {
+    type: 'image';
+    aspect_ratio?: GeminiAspectRatio;
+    image_size?: string;
+    mime_type?: 'image/png';
+    background?: GeminiImageBackground;
+};
 type AudioResponseFormat = { type: 'audio'; mime_type: string; sample_rate: number };
 type VideoResponseFormat = {
     type: 'video';
@@ -283,7 +316,8 @@ function collectInteractionTexts(interaction: InteractionResult): string[] {
 function buildInteractionImageBlocks(
     params: GenerationParams,
     maxRefs: number,
-    label: string
+    label: string,
+    mode: ReferenceImageMode = { kind: 'standard', keepAlpha: false }
 ): InteractionImageBlock[] {
     const blocks: InteractionImageBlock[] = [];
     if (maxRefs <= 0 || params.referenceImagePaths.length === 0) return blocks;
@@ -292,7 +326,7 @@ function buildInteractionImageBlocks(
         console.warn(`${label} reference images truncated from ${params.referenceImagePaths.length} to ${maxRefs}`);
     }
     for (const imgPath of capped) {
-        const prepared = prepareReferenceImage(imgPath);
+        const prepared = prepareReferenceImage(imgPath, mode);
         if (!prepared) continue;
         blocks.push({ type: 'image', data: prepared.base64, mime_type: prepared.mimeType });
     }
@@ -311,94 +345,198 @@ function mapGeminiQualityToImageSize(q: GeminiQuality | undefined): string | und
     if (q === '1k') return '1K';
     if (q === '2k') return '2K';
     if (q === '4k') return '4K';
+    if (q === '8k') return '8K';
     return undefined;
+}
+
+// API value of `generation_config.image_config.task` for each non-default
+// image task.
+const API_IMAGE_TASKS: Record<Exclude<GeminiImageTask, 'generate'>, string> = {
+    upscale: 'upscale',
+    svg: 'svg_layering',
+};
+
+// Request body of an image interaction. The installed SDK types lack the
+// Nano Banana 3 fields (`response_format.background`,
+// `generation_config.image_config.task`); the SDK serializes the body as is, so
+// the request is checked against this shape and handed over through a cast.
+type ImageInteractionRequest = {
+    model: string;
+    input: InteractionContentBlock[];
+    response_format: ImageResponseFormat;
+    response_modalities?: ('text' | 'image')[];
+    generation_config?: {
+        thinking_level?: GeminiThinkingLevel;
+        image_config?: { task: string };
+    };
+};
+
+// An image the model produced, as returned in a content block.
+type InteractionImageOutput = { data?: string; uri?: string; mime_type?: string };
+
+// The images to keep from a response. With `all`, every image block of the
+// final output, in order: layer decomposition, multi-object cutouts, upscaling
+// several inputs and layered SVG return more than one; interim renders inside
+// thought steps are skipped. Otherwise, and when no step carries an image, the
+// response's `output_image` alone.
+function collectInteractionImages(interaction: InteractionResult, all: boolean): InteractionImageOutput[] {
+    const images: InteractionImageOutput[] = [];
+    if (all) {
+        for (const step of interaction.steps ?? []) {
+            if (step.type !== 'model_output') continue;
+            for (const block of step.content ?? []) {
+                if (block.type === 'image' && (block.data || block.uri)) images.push(block);
+            }
+        }
+    }
+    const fallback = interaction.output_image;
+    if (images.length === 0 && (fallback?.data || fallback?.uri)) images.push(fallback);
+    return images;
+}
+
+async function readInteractionImage(image: InteractionImageOutput, apiKey: string): Promise<Buffer> {
+    // Inline base64 is the default; 4K/8K output can exceed the inline payload
+    // limit and comes back as a URI instead.
+    return image.data
+        ? Buffer.from(image.data, 'base64')
+        : downloadInteractionMedia(image.uri as string, apiKey, 'NO_IMAGES_GENERATED');
 }
 
 async function generateGeminiImage(
     ai: GoogleGenAI,
     params: GenerationParams,
     apiKey: string
-): Promise<{ buffers: Buffer[]; mimeType: string; perItemMeta: GeminiResponseMeta[] }> {
+): Promise<{
+    buffers: Buffer[];
+    mimeType: string;
+    perItemMimeTypes: string[];
+    perItemSvgs: (Buffer | undefined)[];
+    perItemMeta: GeminiResponseMeta[];
+}> {
     const g = params.gemini;
     if (!g) throw appError('INVALID_PARAMS', 'Gemini params missing for image generation');
 
     const modelDef = MODEL_DEFINITIONS.find(m => m.id === params.model);
+    const caps = modelDef?.gemini;
+    const task = resolveGeminiImageTask(modelDef, g.imageTask);
+    const isUpscale = task === 'upscale';
     // Edit mode is fixed to a single reference image across all providers;
     // otherwise honor the model's declared reference cap.
-    const maxRefs = resolveMaxReferenceImages(modelDef, { editMode: params.editMode });
+    const maxRefs = resolveMaxReferenceImages(modelDef, { editMode: params.editMode && !isUpscale });
 
-    // Reference images (image-to-image / image-edit). Capped per model.
-    const imageBlocks = buildInteractionImageBlocks(params, maxRefs, 'Gemini image');
-
-    // Image edit mode is a UI-level toggle. The Gemini Developer API has no
-    // dedicated `editImage` endpoint nor a "fidelity" parameter (Vertex AI's
-    // imagen-3.0-capability with EditMode and SubjectReference/StyleReference
-    // images is *not* available with an AI Studio API key — see the model
-    // catalog at aistudio.google.com/docs/models). The official Nano
-    // Banana guidance is to (1) describe what to change explicitly and (2)
-    // describe what to keep exactly the same. We prepend that instruction
-    // here so the user's prompt only needs to focus on the actual edit.
-    let promptText = params.prompt;
-    if (params.editMode && imageBlocks.length > 0) {
-        promptText =
-            'Edit the attached image according to the instruction below. Keep every other element of the image exactly the same — preserve the subject identity, faces, poses, layout, lighting, and color grading unless the instruction explicitly changes them.\n\n' +
-            promptText;
-    }
-    if (g.negativePrompt) {
-        promptText += `\n\nDo not include: ${g.negativePrompt}`;
+    // Reference images (image-to-image / image-edit / upscale sources), capped
+    // per model. Upscaling needs the full-resolution source; models that handle
+    // alpha get transparent PNG references as PNG.
+    const imageBlocks = buildInteractionImageBlocks(
+        params,
+        maxRefs,
+        'Gemini image',
+        isUpscale ? { kind: 'upscale' } : { kind: 'standard', keepAlpha: caps?.supportsBackground === true }
+    );
+    if (isUpscale && imageBlocks.length === 0) {
+        throw appError('INVALID_PARAMS', 'Upscaling requires at least one attached image');
     }
 
-    // The image guide orders the blocks prompt-first, reference images after.
-    const contents: InteractionContentBlock[] = [{ type: 'text', text: promptText }, ...imageBlocks];
+    let contents: InteractionContentBlock[];
+    if (isUpscale) {
+        // Upscaling takes the source images alone: no text block is sent, and
+        // each input yields one enlarged image in input order.
+        contents = imageBlocks;
+    } else {
+        // Image edit mode is a UI-level toggle. The Gemini Developer API has no
+        // dedicated `editImage` endpoint nor a "fidelity" parameter (Vertex AI's
+        // imagen-3.0-capability with EditMode and SubjectReference/StyleReference
+        // images is *not* available with an AI Studio API key — see the model
+        // catalog at aistudio.google.com/docs/models). The official Nano
+        // Banana guidance is to (1) describe what to change explicitly and (2)
+        // describe what to keep exactly the same. We prepend that instruction
+        // here so the user's prompt only needs to focus on the actual edit.
+        let promptText = params.prompt;
+        if (params.editMode && imageBlocks.length > 0) {
+            promptText =
+                'Edit the attached image according to the instruction below. Keep every other element of the image exactly the same — preserve the subject identity, faces, poses, layout, lighting, and color grading unless the instruction explicitly changes them.\n\n' +
+                promptText;
+        }
+        if (g.negativePrompt) {
+            promptText += `\n\nDo not include: ${g.negativePrompt}`;
+        }
+        // The image guide orders the blocks prompt-first, reference images after.
+        contents = [{ type: 'text', text: promptText }, ...imageBlocks];
+    }
 
     // Declaring an image response_format also suppresses the conversational
-    // text the model would otherwise return alongside the image.
-    const imageSize =
-        (modelDef?.gemini?.supportedQualities?.length ?? 0) > 0 ? mapGeminiQualityToImageSize(g.quality) : undefined;
+    // text the model would otherwise return alongside the image. Upscaling
+    // keeps the source aspect ratio and rejects an explicit one.
+    const imageSize = (caps?.supportedQualities?.length ?? 0) > 0 ? mapGeminiQualityToImageSize(g.quality) : undefined;
+    // The background applies to ordinary generation only. A transparent
+    // background requires PNG output (JPEG is rejected).
+    const background = caps?.supportsBackground && task === 'generate' ? g.background : undefined;
     const responseFormat: ImageResponseFormat = {
         type: 'image',
-        aspect_ratio: g.aspectRatio,
+        ...(isUpscale ? {} : { aspect_ratio: g.aspectRatio }),
         ...(imageSize ? { image_size: imageSize } : {}),
+        ...(background ? { background } : {}),
+        ...(background === 'transparent' ? { mime_type: 'image/png' as const } : {}),
+    };
+
+    // Thinking has no effect on upscaling, so it is sent for the other tasks only.
+    const thinkingLevel = caps?.supportsThinkingLevel && !isUpscale ? g.thinkingLevel : undefined;
+    const generationConfig: ImageInteractionRequest['generation_config'] = {
+        ...(thinkingLevel ? { thinking_level: thinkingLevel } : {}),
+        ...(task !== 'generate' ? { image_config: { task: API_IMAGE_TASKS[task] } } : {}),
+    };
+    const request: ImageInteractionRequest = {
+        model: resolveApiModelId(params.model),
+        input: contents,
+        response_format: responseFormat,
+        // The layered SVG is returned as an image block next to its PNG preview.
+        ...(task === 'svg' ? { response_modalities: ['text', 'image'] as ('text' | 'image')[] } : {}),
+        ...(Object.keys(generationConfig).length > 0 ? { generation_config: generationConfig } : {}),
     };
 
     const buffers: Buffer[] = [];
+    const perItemMimeTypes: string[] = [];
+    const perItemSvgs: (Buffer | undefined)[] = [];
     const perItemMeta: GeminiResponseMeta[] = [];
-    let resultMimeType = 'image/png';
     const diagnostics: string[] = [];
 
-    // interactions.create returns a single image per call; loop for multi-image
-    // generation. Each iteration is independent so a safety-filtered or
-    // otherwise unsuccessful response doesn't abort the remaining requests —
-    // its diagnostics are collected and only reported if nothing succeeds.
+    // interactions.create is called once per requested image. Each call is
+    // independent so a safety-filtered or otherwise unsuccessful response
+    // doesn't abort the remaining requests — its diagnostics are collected and
+    // only reported if nothing succeeds.
     for (let i = 0; i < params.numberOfImages; i++) {
-        const interaction = await ai.interactions.create({
-            model: resolveApiModelId(params.model),
-            input: contents,
-            response_format: responseFormat,
-        });
+        const interaction = (await ai.interactions.create(
+            request as unknown as Interactions.CreateModelInteractionParamsNonStreaming
+        )) as InteractionResult;
 
-        const image = interaction.output_image;
-        if (interaction.status === 'completed' && (image?.data || image?.uri)) {
-            // Inline base64 is the default; 4K output can exceed the inline
-            // payload limit and comes back as a URI instead.
-            buffers.push(
-                image.data
-                    ? Buffer.from(image.data, 'base64')
-                    : await downloadInteractionMedia(image.uri as string, apiKey, 'NO_IMAGES_GENERATED')
-            );
-            perItemMeta.push(extractInteractionMeta(interaction));
-            if (image.mime_type) resultMimeType = image.mime_type;
-        } else {
+        const images =
+            interaction.status === 'completed'
+                ? collectInteractionImages(interaction, caps?.returnsMultipleImages === true)
+                : [];
+        // Layered SVG output: each SVG is paired, in order, with a raster
+        // preview, which becomes the history image.
+        const svgImages = images.filter(img => img.mime_type?.toLowerCase().includes('svg'));
+        const rasterImages = images.filter(img => !img.mime_type?.toLowerCase().includes('svg'));
+        if (rasterImages.length === 0) {
+            const reason = svgImages.length > 0 ? 'SVG returned without a raster preview\n' : '';
             diagnostics.push(
-                `[request ${i + 1}/${params.numberOfImages}]\n${formatInteractionDiagnostics(interaction)}`
+                `[request ${i + 1}/${params.numberOfImages}]\n${reason}${formatInteractionDiagnostics(interaction)}`
             );
+            continue;
+        }
+        const meta = extractInteractionMeta(interaction);
+        for (let k = 0; k < rasterImages.length; k++) {
+            buffers.push(await readInteractionImage(rasterImages[k], apiKey));
+            perItemMimeTypes.push(rasterImages[k].mime_type ?? 'image/png');
+            perItemSvgs.push(svgImages[k] ? await readInteractionImage(svgImages[k], apiKey) : undefined);
+            perItemMeta.push(meta);
         }
     }
 
     if (buffers.length === 0) {
         throw appError('NO_IMAGES_GENERATED', diagnostics.join('\n\n'));
     }
-    return { buffers, mimeType: resultMimeType, perItemMeta };
+    return { buffers, mimeType: perItemMimeTypes[0], perItemMimeTypes, perItemSvgs, perItemMeta };
 }
 
 // =============================================================================

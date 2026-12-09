@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.3] - 2026-12-09
+
+### Added
+
+- **Nano Banana 3**, Google's newest image model, is now selectable alongside Nano Banana 2.1, which stays the default. It needs a paid-tier API key, costs the same as Nano Banana 2.1 at 1K, 2K and 4K, and adds 8K output at $0.3402 per image. It also brings:
+    - **Task**: **Generate / Edit** as with the other models, **Upscale** to enlarge the attached images to 2K, 4K or 8K without a prompt while keeping their composition, or **Layered SVG** to get an editable layered SVG with a PNG preview. Right-click an SVG entry in the history to choose **Save as PNG...** or **Save as SVG...**.
+    - **Background** and **Thinking Level**: choose **Transparent** for a PNG with a transparent background, and Minimal / Medium / High (default Medium) to favor speed or careful handling of complex layouts and layers.
+    - Every image is saved to the history when you ask for several at once, such as each layer or object on its own. Attached images keep their transparent background, and images to upscale are sent at full resolution.
+
 ## [0.7.2] - 2026-12-07
 
 ### Changed

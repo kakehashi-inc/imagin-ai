@@ -255,6 +255,25 @@ export default {
     'gemini.quality.1k': '1K (標準)',
     'gemini.quality.2k': '2K (高精細)',
     'gemini.quality.4k': '4K (最高品質)',
+    'gemini.quality.8k': '8K (超高精細)',
+
+    // Gemini image task / thinking level / background (Nano Banana 3)
+    'gemini.imageTask.label': '処理',
+    'gemini.imageTask.generate': '画像生成・編集',
+    'gemini.imageTask.upscale': 'アップスケール',
+    'gemini.imageTask.svg': 'レイヤー付き SVG',
+    'gemini.imageTask.hint.upscale':
+        '添付した画像を構図と縦横比を保ったまま拡大します（1〜14枚、1枚ごとに1枚出力）。プロンプトは使いません。8K には 2K 相当以上の画像が必要です。',
+    'gemini.imageTask.hint.svg': '編集できるレイヤー付き SVG と、確認用の PNG を出力します。',
+    'gemini.thinkingLevel.label': '思考レベル',
+    'gemini.thinkingLevel.minimal': 'Minimal (速度優先)',
+    'gemini.thinkingLevel.medium': 'Medium (標準)',
+    'gemini.thinkingLevel.high': 'High (複雑な構図・レイヤー向け)',
+    'gemini.background.label': '背景',
+    'gemini.background.auto': 'Auto (自動)',
+    'gemini.background.opaque': 'Opaque (不透過)',
+    'gemini.background.transparent': 'Transparent (透過 PNG)',
+    'prompt.upscaleHint': 'アップスケールではプロンプトを使いません。拡大する画像を添付してください。',
 
     // Gemini Duration (video)
     'gemini.duration.label': '長さ',
@@ -376,6 +395,8 @@ export default {
     // コンテキストメニュー
     'contextMenu.addToPrompt': 'プロンプトに追加',
     'contextMenu.saveAs': '名前をつけて保存...',
+    'contextMenu.saveAsPng': 'PNG で保存...',
+    'contextMenu.saveAsSvg': 'SVG で保存...',
     'contextMenu.restoreParams': 'パラメータ復元',
     'contextMenu.delete': '削除',
 

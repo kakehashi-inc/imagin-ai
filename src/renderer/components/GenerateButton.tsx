@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useGenerationStore } from '../stores/generation-store';
 import { useHistoryStore } from '../stores/history-store';
 import { useAppStore } from '../stores/app-store';
-import { HISTORY_MAX_COUNT, MODEL_DEFINITIONS } from '../../shared/constants';
+import { HISTORY_MAX_COUNT, MODEL_DEFINITIONS, resolveGeminiImageTask } from '../../shared/constants';
 import type { ApiErrorDetail } from '../../shared/types';
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
 import VideocamIcon from '@mui/icons-material/Videocam';
@@ -104,7 +104,17 @@ function buildDetailText(error: ApiErrorDetail): string {
 
 export default function GenerateButton() {
     const { t } = useTranslation();
-    const { prompt, model, isGenerating, generationProgress, error, generate, clearError } = useGenerationStore();
+    const {
+        prompt,
+        model,
+        gemini,
+        referenceImagePaths,
+        isGenerating,
+        generationProgress,
+        error,
+        generate,
+        clearError,
+    } = useGenerationStore();
     const activeKeyInfo = useAppStore(s => s.activeKeyInfo);
     const currentModel = MODEL_DEFINITIONS.find(m => m.id === model);
     const isVideoModel = currentModel?.mediaType === 'video';
@@ -142,7 +152,10 @@ export default function GenerateButton() {
     };
 
     const networkError = error ? isNetworkError(error) : false;
-    const isDisabled = isGenerating || !prompt.trim() || overLimit || freeTierBlocked;
+    // Upscaling takes the attached images instead of a prompt.
+    const isUpscale = resolveGeminiImageTask(currentModel, gemini.imageTask) === 'upscale';
+    const hasInput = isUpscale ? referenceImagePaths.length > 0 : prompt.trim().length > 0;
+    const isDisabled = isGenerating || !hasInput || overLimit || freeTierBlocked;
     const detailText = error ? buildDetailText(error) : '';
     const hasDetails = detailText.length > 0;
     const isContentSoftError = !!(error && error.apiStatus && CONTENT_SOFT_ERROR_KEYS[error.apiStatus]);

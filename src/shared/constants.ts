@@ -6,7 +6,10 @@ import type {
     ApiProvider,
     GeminiAspectRatio,
     GeminiAspectRatioGroup,
+    GeminiImageBackground,
+    GeminiImageTask,
     GeminiQuality,
+    GeminiThinkingLevel,
     GeminiVideoDuration,
     GeminiVideoResolution,
     ModelDefinition,
@@ -82,7 +85,9 @@ export const GENERATION_COUNT_MAX = 10;
 // Each reference image is decoded, downscaled so the long edge fits within
 // REFERENCE_IMAGE_MAX_LONG_EDGE (preserving aspect ratio), and re-encoded as JPEG.
 // PNG/WebP inputs are converted to JPEG. This keeps request payloads bounded
-// regardless of source resolution. Per-model attachment count caps are declared
+// regardless of source resolution. Two Gemini image cases differ: sources for
+// the upscale task keep their full resolution, and transparent PNGs stay PNG
+// for models that handle alpha. Per-model attachment count caps are declared
 // on each model definition via `maxReferenceImages`.
 export const REFERENCE_IMAGE_MAX_LONG_EDGE = 1920;
 export const REFERENCE_IMAGE_JPEG_QUALITY = 85;
@@ -98,6 +103,11 @@ export const GEMINI_API_VERSION = 'v1beta';
 // --- Default values (Gemini) ---
 export const DEFAULT_GEMINI_ASPECT_RATIO: GeminiAspectRatio = '16:9';
 export const DEFAULT_GEMINI_QUALITY: GeminiQuality = '1k';
+// The API's own defaults for Nano Banana 3: ordinary generation, 'medium'
+// thinking and an automatically chosen background.
+export const DEFAULT_GEMINI_IMAGE_TASK: GeminiImageTask = 'generate';
+export const DEFAULT_GEMINI_THINKING_LEVEL: GeminiThinkingLevel = 'medium';
+export const DEFAULT_GEMINI_IMAGE_BACKGROUND: GeminiImageBackground = 'auto';
 // The API's own default length for Gemini Omni Flash.
 export const DEFAULT_GEMINI_VIDEO_DURATION: GeminiVideoDuration = 10;
 export const DEFAULT_GEMINI_VIDEO_RESOLUTION: GeminiVideoResolution = '720p';
@@ -165,7 +175,17 @@ export const GEMINI_QUALITY_OPTIONS: { value: GeminiQuality; labelKey: string }[
     { value: '1k', labelKey: 'gemini.quality.1k' },
     { value: '2k', labelKey: 'gemini.quality.2k' },
     { value: '4k', labelKey: 'gemini.quality.4k' },
+    { value: '8k', labelKey: 'gemini.quality.8k' },
 ];
+
+// Output sizes the upscale task accepts. Each model further narrows them
+// through `gemini.supportedQualities`.
+export const GEMINI_UPSCALE_QUALITIES: GeminiQuality[] = ['2k', '4k', '8k'];
+
+// --- Nano Banana 3 option lists (image task / thinking level / background) ---
+export const GEMINI_IMAGE_TASK_OPTIONS: GeminiImageTask[] = ['generate', 'upscale', 'svg'];
+export const GEMINI_THINKING_LEVEL_OPTIONS: GeminiThinkingLevel[] = ['minimal', 'medium', 'high'];
+export const GEMINI_IMAGE_BACKGROUND_OPTIONS: GeminiImageBackground[] = ['auto', 'opaque', 'transparent'];
 
 // --- OpenAI option lists (UI only — model definitions reference these, not enumerate per model) ---
 // Labels match the OpenAI Playground naming.
@@ -213,13 +233,13 @@ const GEMINI_OMNI_DURATIONS: GeminiVideoDuration[] = [3, 4, 5, 6, 7, 8, 9, 10, 1
 
 export const MODEL_DEFINITIONS: ModelDefinition[] = [
     // -------------------------------------------------------------------------
-    // Gemini Nano Banana family (2 Lite -> 2 -> Pro)
+    // Gemini Nano Banana family (2 Lite -> 2 -> 3 -> Pro)
     // Interactions API: 1 image/req, negative prompt embedded in text prompt.
     // All three tiers support image edit (reference image + edit-intent prompt)
     // and accept up to 14 reference images in total, split differently per
     // tier (objects / characters / style references).
     // Ultra-wide and ultra-tall ratios (4:1 / 8:1 / 1:4 / 1:8) are Nano Banana 2
-    // only; Lite and Pro are limited to the 10 standard ratios.
+    // and 3 only; Lite and Pro are limited to the 10 standard ratios.
     // -------------------------------------------------------------------------
     {
         // Nano Banana 2 Lite (Gemini 3.1 Flash Lite Image). Fastest/cheapest
@@ -271,6 +291,46 @@ export const MODEL_DEFINITIONS: ModelDefinition[] = [
                 '1:8',
             ],
             supportedQualities: ['1k', '2k', '4k'],
+        },
+    },
+    {
+        // Nano Banana 3. Same reference limits (10 objects + 4 characters, 14
+        // in total), aspect ratios and 1K-4K prices as Nano Banana 2.1, plus
+        // 8K output. Paid tier only. Thinking level (minimal / medium / high),
+        // background (auto / opaque / transparent) and the upscale and layered
+        // SVG tasks are served on v1beta only.
+        id: 'gemini-nano-banana-3',
+        apiModelId: 'gemini-nano-banana-3',
+        displayName: 'Nano Banana 3',
+        provider: 'gemini',
+        mediaType: 'image',
+        supportsReferenceFile: true,
+        maxReferenceImages: 14,
+        supportsImageEdit: true,
+        costLabel: ['1K: $0.0336/image', '2K: $0.0504/image', '4K: $0.113/image', '8K: $0.3402/image'],
+        supportsNegativePrompt: true,
+        gemini: {
+            supportedAspectRatios: [
+                '1:1',
+                '4:3',
+                '3:2',
+                '5:4',
+                '16:9',
+                '21:9',
+                '4:1',
+                '8:1',
+                '3:4',
+                '2:3',
+                '4:5',
+                '9:16',
+                '1:4',
+                '1:8',
+            ],
+            supportedQualities: ['1k', '2k', '4k', '8k'],
+            supportedImageTasks: ['upscale', 'svg'],
+            supportsThinkingLevel: true,
+            supportsBackground: true,
+            returnsMultipleImages: true,
         },
     },
     {
@@ -844,6 +904,25 @@ export function resolveMaxReferenceImages(
     if (!modelDef?.supportsReferenceFile) return 0;
     if (opts?.editMode) return 1;
     return modelDef.maxReferenceImages ?? 0;
+}
+
+// The image task to use for a model: the requested one when the model offers
+// it, otherwise ordinary generation.
+export function resolveGeminiImageTask(
+    modelDef: ModelDefinition | undefined,
+    task: GeminiImageTask | undefined
+): GeminiImageTask {
+    return task && modelDef?.gemini?.supportedImageTasks?.includes(task) ? task : DEFAULT_GEMINI_IMAGE_TASK;
+}
+
+// Output sizes offered for a Gemini image model under the given image task:
+// the model's declared sizes, narrowed to the upscale targets when upscaling.
+export function resolveGeminiQualities(
+    modelDef: ModelDefinition | undefined,
+    task: GeminiImageTask = DEFAULT_GEMINI_IMAGE_TASK
+): GeminiQuality[] {
+    const declared = modelDef?.gemini?.supportedQualities ?? [];
+    return task === 'upscale' ? declared.filter(q => GEMINI_UPSCALE_QUALITIES.includes(q)) : declared;
 }
 
 // Resolve the id a model should map to when restoring a history entry. For an

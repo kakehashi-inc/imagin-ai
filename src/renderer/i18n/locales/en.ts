@@ -250,6 +250,25 @@ export default {
     'gemini.quality.1k': '1K (Standard)',
     'gemini.quality.2k': '2K (High)',
     'gemini.quality.4k': '4K (Ultra)',
+    'gemini.quality.8k': '8K (Extreme)',
+
+    // Gemini image task / thinking level / background (Nano Banana 3)
+    'gemini.imageTask.label': 'Task',
+    'gemini.imageTask.generate': 'Generate / Edit',
+    'gemini.imageTask.upscale': 'Upscale',
+    'gemini.imageTask.svg': 'Layered SVG',
+    'gemini.imageTask.hint.upscale':
+        'Enlarges the attached images while keeping their composition and aspect ratio (1-14 images, one output each). The prompt is not used. 8K needs a source of at least 2K.',
+    'gemini.imageTask.hint.svg': 'Outputs an editable layered SVG and a PNG preview.',
+    'gemini.thinkingLevel.label': 'Thinking Level',
+    'gemini.thinkingLevel.minimal': 'Minimal (Fastest)',
+    'gemini.thinkingLevel.medium': 'Medium (Standard)',
+    'gemini.thinkingLevel.high': 'High (Complex layouts, layers)',
+    'gemini.background.label': 'Background',
+    'gemini.background.auto': 'Auto',
+    'gemini.background.opaque': 'Opaque',
+    'gemini.background.transparent': 'Transparent (PNG)',
+    'prompt.upscaleHint': 'Upscaling does not use a prompt. Attach the images to enlarge.',
 
     // Gemini Duration (video)
     'gemini.duration.label': 'Duration',
@@ -372,6 +391,8 @@ export default {
     // Context menu
     'contextMenu.addToPrompt': 'Add to Prompt',
     'contextMenu.saveAs': 'Save As...',
+    'contextMenu.saveAsPng': 'Save as PNG...',
+    'contextMenu.saveAsSvg': 'Save as SVG...',
     'contextMenu.restoreParams': 'Restore Parameters',
     'contextMenu.delete': 'Delete',
 

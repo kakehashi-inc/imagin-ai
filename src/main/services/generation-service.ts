@@ -24,6 +24,10 @@ export type GenerationItemMeta = {
 export async function generateImages(params: GenerationParams): Promise<{
     buffers: Buffer[];
     mimeType: string;
+    // Per-buffer mime types and layered SVGs, indexed like `buffers`. Set only
+    // by Gemini image generation, whose outputs may differ per image.
+    perItemMimeTypes?: string[];
+    perItemSvgs?: (Buffer | undefined)[];
     audioTexts?: string[];
     perItemMeta?: GenerationItemMeta[];
 }> {
@@ -55,6 +59,8 @@ export async function generateImages(params: GenerationParams): Promise<{
     return {
         buffers: result.buffers,
         mimeType: result.mimeType,
+        perItemMimeTypes: result.perItemMimeTypes,
+        perItemSvgs: result.perItemSvgs,
         audioTexts: result.audioTexts,
         perItemMeta: result.perItemMeta?.map(meta => ({ gemini: meta })),
     };

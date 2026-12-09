@@ -254,6 +254,12 @@ export default function HistoryPanel() {
         handleCloseContextMenu();
     };
 
+    const handleSaveSvgAs = async () => {
+        const svgPath = contextMenu?.entry?.gemini?.svgPath;
+        if (svgPath) await window.imaginai.saveImageAs(svgPath);
+        handleCloseContextMenu();
+    };
+
     const handleRestoreParams = () => {
         if (contextMenu?.entry) {
             const e = contextMenu.entry;
@@ -275,6 +281,9 @@ export default function HistoryPanel() {
                           resolution: e.gemini.videoResolution,
                           styleInstruction: e.gemini.styleInstruction,
                           voice: e.gemini.voice,
+                          imageTask: e.gemini.imageTask,
+                          thinkingLevel: e.gemini.thinkingLevel,
+                          background: e.gemini.background,
                       }
                     : undefined,
                 openai: e.openai
@@ -284,8 +293,8 @@ export default function HistoryPanel() {
                           outputFormat: e.openai.outputFormat,
                           background: e.openai.background,
                           negativePrompt: e.openai.negativePrompt,
-                          // Entries recorded before moderation was selectable
-                          // were generated with the API default.
+                          // An entry without a moderation value was generated
+                          // with the API default.
                           moderation: e.openai.moderation ?? DEFAULT_OPENAI_MODERATION,
                           complexity: e.openai.complexity,
                       }
@@ -783,7 +792,19 @@ export default function HistoryPanel() {
                 >
                     {t('contextMenu.addToPrompt')}
                 </MenuItem>
-                <MenuItem onClick={handleSaveAs}>{t('contextMenu.saveAs')}</MenuItem>
+                {/* A layered SVG entry offers its PNG preview and its SVG as separate saves. */}
+                {contextMenu?.entry?.gemini?.svgPath ? (
+                    [
+                        <MenuItem key='png' onClick={handleSaveAs}>
+                            {t('contextMenu.saveAsPng')}
+                        </MenuItem>,
+                        <MenuItem key='svg' onClick={handleSaveSvgAs}>
+                            {t('contextMenu.saveAsSvg')}
+                        </MenuItem>,
+                    ]
+                ) : (
+                    <MenuItem onClick={handleSaveAs}>{t('contextMenu.saveAs')}</MenuItem>
+                )}
                 <MenuItem onClick={handleRestoreParams}>{t('contextMenu.restoreParams')}</MenuItem>
                 <MenuItem onClick={handleDeleteEntry}>{t('contextMenu.delete')}</MenuItem>
             </Menu>

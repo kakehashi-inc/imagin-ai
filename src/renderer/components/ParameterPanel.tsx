@@ -20,7 +20,10 @@ import {
     COST_REFERENCE_DATE,
     GEMINI_ASPECT_RATIO_GROUP_ORDER,
     GEMINI_ASPECT_RATIO_OPTIONS,
+    GEMINI_IMAGE_BACKGROUND_OPTIONS,
+    GEMINI_IMAGE_TASK_OPTIONS,
     GEMINI_QUALITY_OPTIONS,
+    GEMINI_THINKING_LEVEL_OPTIONS,
     GEMINI_VIDEO_RESOLUTION_OPTIONS,
     GENERATION_COUNT_MIN,
     MODEL_DEFINITIONS,
@@ -31,10 +34,15 @@ import {
     OPENAI_QUALITY_OPTIONS,
     OPENAI_SIZE_OPTIONS,
     resolveApiModelId,
+    resolveGeminiImageTask,
+    resolveGeminiQualities,
 } from '../../shared/constants';
 import type {
     GeminiAspectRatio,
+    GeminiImageBackground,
+    GeminiImageTask,
     GeminiQuality,
+    GeminiThinkingLevel,
     GeminiVideoDuration,
     GeminiVideoResolution,
     MediaType,
@@ -97,6 +105,9 @@ export default function ParameterPanel() {
         setGeminiDuration,
         setGeminiResolution,
         setGeminiVoice,
+        setGeminiImageTask,
+        setGeminiThinkingLevel,
+        setGeminiBackground,
         setOpenAISize,
         setOpenAIQuality,
         setOpenAIOutputFormat,
@@ -128,7 +139,17 @@ export default function ParameterPanel() {
     const maxImages = currentModel?.maxImages ?? 1;
 
     // Capability-driven gating using the provider-specific sub-object.
-    const showAspectRatio = isGemini && (currentModel?.gemini?.supportedAspectRatios?.length ?? 0) > 0;
+    // Nano Banana 3 controls: upscaling keeps the source aspect ratio and
+    // ignores thinking; the background applies to ordinary generation only.
+    const imageTasks = currentModel?.gemini?.supportedImageTasks ?? [];
+    const showImageTask = isGemini && imageTasks.length > 0;
+    const imageTask = resolveGeminiImageTask(currentModel, gemini.imageTask);
+    const isUpscale = imageTask === 'upscale';
+    const geminiQualityChoices = resolveGeminiQualities(currentModel, imageTask);
+    const showThinkingLevel = isGemini && currentModel?.gemini?.supportsThinkingLevel === true && !isUpscale;
+    const showGeminiBackground =
+        isGemini && currentModel?.gemini?.supportsBackground === true && imageTask === 'generate';
+    const showAspectRatio = isGemini && (currentModel?.gemini?.supportedAspectRatios?.length ?? 0) > 0 && !isUpscale;
     const showGeminiQuality = isGemini && (currentModel?.gemini?.supportedQualities?.length ?? 0) > 0;
     const showDuration = isGemini && isVideoModel && (currentModel?.gemini?.supportedDurations?.length ?? 0) > 0;
     const showResolution = isGemini && isVideoModel && (currentModel?.gemini?.supportedResolutions?.length ?? 0) > 0;
@@ -372,6 +393,36 @@ export default function ParameterPanel() {
             {/* Gemini-specific controls                                    */}
             {/* ----------------------------------------------------------- */}
 
+            {showImageTask && (
+                <Box>
+                    <FormControl size='small' fullWidth>
+                        <InputLabel>{t('gemini.imageTask.label')}</InputLabel>
+                        <Select
+                            value={imageTask}
+                            label={t('gemini.imageTask.label')}
+                            onChange={e => setGeminiImageTask(e.target.value as GeminiImageTask)}
+                        >
+                            {GEMINI_IMAGE_TASK_OPTIONS.filter(v => v === 'generate' || imageTasks.includes(v)).map(
+                                v => (
+                                    <MenuItem key={v} value={v}>
+                                        {t(`gemini.imageTask.${v}`)}
+                                    </MenuItem>
+                                )
+                            )}
+                        </Select>
+                    </FormControl>
+                    {imageTask !== 'generate' && (
+                        <Typography
+                            variant='caption'
+                            color='text.secondary'
+                            sx={{ display: 'block', mt: 0.5, ml: 0.5, lineHeight: 1.4 }}
+                        >
+                            {t(`gemini.imageTask.hint.${imageTask}`)}
+                        </Typography>
+                    )}
+                </Box>
+            )}
+
             {showAspectRatio && (
                 <FormControl size='small' fullWidth>
                     <InputLabel>{t('gemini.aspectRatio.label')}</InputLabel>
@@ -394,13 +445,47 @@ export default function ParameterPanel() {
                         onChange={e => setGeminiQuality(e.target.value as GeminiQuality)}
                     >
                         {GEMINI_QUALITY_OPTIONS.map(opt => {
-                            const supported = currentModel?.gemini?.supportedQualities?.includes(opt.value) ?? true;
+                            const supported = geminiQualityChoices.includes(opt.value);
                             return (
                                 <MenuItem key={opt.value} value={opt.value} disabled={!supported}>
                                     {t(opt.labelKey)}
                                 </MenuItem>
                             );
                         })}
+                    </Select>
+                </FormControl>
+            )}
+
+            {showThinkingLevel && (
+                <FormControl size='small' fullWidth>
+                    <InputLabel>{t('gemini.thinkingLevel.label')}</InputLabel>
+                    <Select
+                        value={gemini.thinkingLevel}
+                        label={t('gemini.thinkingLevel.label')}
+                        onChange={e => setGeminiThinkingLevel(e.target.value as GeminiThinkingLevel)}
+                    >
+                        {GEMINI_THINKING_LEVEL_OPTIONS.map(v => (
+                            <MenuItem key={v} value={v}>
+                                {t(`gemini.thinkingLevel.${v}`)}
+                            </MenuItem>
+                        ))}
+                    </Select>
+                </FormControl>
+            )}
+
+            {showGeminiBackground && (
+                <FormControl size='small' fullWidth>
+                    <InputLabel>{t('gemini.background.label')}</InputLabel>
+                    <Select
+                        value={gemini.background}
+                        label={t('gemini.background.label')}
+                        onChange={e => setGeminiBackground(e.target.value as GeminiImageBackground)}
+                    >
+                        {GEMINI_IMAGE_BACKGROUND_OPTIONS.map(v => (
+                            <MenuItem key={v} value={v}>
+                                {t(`gemini.background.${v}`)}
+                            </MenuItem>
+                        ))}
                     </Select>
                 </FormControl>
             )}

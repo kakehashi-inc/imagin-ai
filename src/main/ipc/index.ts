@@ -150,7 +150,8 @@ export function registerIpcHandlers() {
                         result.buffers,
                         result.mimeType,
                         elapsedMs,
-                        result.perItemMeta
+                        result.perItemMeta,
+                        { mimeTypes: result.perItemMimeTypes, svgs: result.perItemSvgs }
                     );
                 }
                 return { success: true, entries };
@@ -231,7 +232,9 @@ export function registerIpcHandlers() {
         const filters =
             ext === 'jpg' || ext === 'jpeg'
                 ? [{ name: 'JPEG Image', extensions: ['jpg', 'jpeg'] }]
-                : [{ name: 'PNG Image', extensions: ['png'] }];
+                : ext === 'svg'
+                  ? [{ name: 'SVG Image', extensions: ['svg'] }]
+                  : [{ name: 'PNG Image', extensions: ['png'] }];
 
         const result = await dialog.showSaveDialog(win, {
             title: 'Save Image As',

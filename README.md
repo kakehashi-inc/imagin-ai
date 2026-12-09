@@ -10,6 +10,7 @@ Key features:
 
 - **Image Generation**: Generate images from text prompts on either provider (Nano Banana / GPT Image)
 - **Image Edit Mode**: Treat the prompt as an editing instruction applied to an attached reference image (supported on Nano Banana and GPT Image)
+- **Upscale / Layered SVG / Transparent Background**: Upscale attached images to 2K/4K/8K, output an editable layered SVG, and generate transparent PNGs with Nano Banana 3
 - **Video Generation**: Text-to-video, image-to-video, first/last-frame and subject-reference video with Gemini Omni Flash (3-15 seconds)
 - **Music Generation**: Text-to-music and image-to-music with Lyria 3 Clip and Lyria 3.5
 - **Speech Generation (TTS)**: Text-to-speech with Gemini TTS, including style presets and built-in voices
