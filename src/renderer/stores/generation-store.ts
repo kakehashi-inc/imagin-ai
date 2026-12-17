@@ -6,11 +6,13 @@ import type {
     GeminiImageBackground,
     GeminiImageTask,
     GeminiQuality,
+    GeminiReferenceAudioMode,
     GeminiThinkingLevel,
     GeminiVideoDuration,
     GeminiVideoResolution,
     GenerationParams,
     GenerationProgress,
+    HistoryEntry,
     ModelDefinition,
     OpenAIBackground,
     OpenAIComplexity,
@@ -25,6 +27,7 @@ import {
     DEFAULT_GEMINI_IMAGE_TASK,
     DEFAULT_GEMINI_MODEL_ID,
     DEFAULT_GEMINI_QUALITY,
+    DEFAULT_GEMINI_REFERENCE_AUDIO_MODE,
     DEFAULT_GEMINI_THINKING_LEVEL,
     DEFAULT_GEMINI_VIDEO_DURATION,
     DEFAULT_GEMINI_VIDEO_RESOLUTION,
@@ -99,6 +102,8 @@ type GeminiParamsState = {
     imageTask: GeminiImageTask;
     thinkingLevel: GeminiThinkingLevel;
     background: GeminiImageBackground;
+    referenceAudioPath: string | null;
+    referenceAudioMode: GeminiReferenceAudioMode;
 };
 
 type OpenAIParamsState = {
@@ -121,6 +126,10 @@ type GenerationState = {
     editMode: boolean;
     gemini: GeminiParamsState;
     openai: OpenAIParamsState;
+    // Song the prompt edits. Null while creating a new song.
+    musicEditSource: HistoryEntry | null;
+    // Latest song made by editing the current source.
+    musicEditResult: HistoryEntry | null;
     isGenerating: boolean;
     generationProgress: GenerationProgress | null;
     error: ApiErrorDetail | null;
@@ -144,6 +153,11 @@ type GenerationState = {
     setGeminiImageTask: (imageTask: GeminiImageTask) => void;
     setGeminiThinkingLevel: (thinkingLevel: GeminiThinkingLevel) => void;
     setGeminiBackground: (background: GeminiImageBackground) => void;
+    setGeminiReferenceAudio: (audioPath: string | null) => void;
+    setGeminiReferenceAudioMode: (mode: GeminiReferenceAudioMode) => void;
+
+    startMusicEdit: (entry: HistoryEntry) => void;
+    cancelMusicEdit: () => void;
 
     // OpenAI setters
     setOpenAISize: (size: OpenAIImageSize) => void;
@@ -159,8 +173,10 @@ type GenerationState = {
     clearReferenceImages: () => void;
     setReferenceImageThumbnail: (path: string, dataUrl: string) => void;
 
-    restoreParams: (params: Partial<GenerationParams>) => void;
+    restoreParams: (params: Partial<GenerationParams>, musicEditSource?: HistoryEntry | null) => void;
     generate: () => Promise<void>;
+    // Shows an application-level error by its status key.
+    reportError: (apiStatus: string) => void;
     clearError: () => void;
 };
 
@@ -181,6 +197,8 @@ function initialGemini(): GeminiParamsState {
         imageTask: DEFAULT_GEMINI_IMAGE_TASK,
         thinkingLevel: DEFAULT_GEMINI_THINKING_LEVEL,
         background: DEFAULT_GEMINI_IMAGE_BACKGROUND,
+        referenceAudioPath: null,
+        referenceAudioMode: DEFAULT_GEMINI_REFERENCE_AUDIO_MODE,
     };
 }
 
@@ -218,6 +236,8 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
     editMode: false,
     gemini: initialGemini(),
     openai: initialOpenAI(),
+    musicEditSource: null,
+    musicEditResult: null,
     isGenerating: false,
     generationProgress: null,
     error: null,
@@ -278,6 +298,11 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
             openai = { ...state.openai, size, quality };
         }
 
+        // A reference recording and a song to edit stay only while the model
+        // accepts them.
+        if (!modelDef.gemini?.supportsReferenceAudio) gemini = { ...gemini, referenceAudioPath: null };
+        const keepsMusicEdit = modelDef.gemini?.supportsMusicEdit === true;
+
         // Drop reference images that exceed the new model's cap. Models that
         // do not accept references at all drop everything.
         const maxRefs = resolveMaxReferenceImages(modelDef);
@@ -299,6 +324,8 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
             numberOfImages,
             gemini,
             openai,
+            musicEditSource: keepsMusicEdit ? state.musicEditSource : null,
+            musicEditResult: keepsMusicEdit ? state.musicEditResult : null,
             referenceImagePaths: cappedRefs,
             referenceImageThumbnails: cappedThumbs,
             editMode,
@@ -370,6 +397,28 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
     setGeminiThinkingLevel: (thinkingLevel: GeminiThinkingLevel) =>
         set(s => ({ gemini: { ...s.gemini, thinkingLevel } })),
     setGeminiBackground: (background: GeminiImageBackground) => set(s => ({ gemini: { ...s.gemini, background } })),
+    setGeminiReferenceAudio: (audioPath: string | null) => {
+        const state = get();
+        const modelDef = MODEL_DEFINITIONS.find(m => m.id === state.model);
+        // A song being edited is itself the audio input, so it takes no other.
+        if (audioPath && (!modelDef?.gemini?.supportsReferenceAudio || state.musicEditSource)) return;
+        set({ gemini: { ...state.gemini, referenceAudioPath: audioPath } });
+    },
+    setGeminiReferenceAudioMode: (referenceAudioMode: GeminiReferenceAudioMode) =>
+        set(s => ({ gemini: { ...s.gemini, referenceAudioMode } })),
+
+    startMusicEdit: (entry: HistoryEntry) => {
+        get().setModel(resolveRestoreModelId(entry.model));
+        // The prompt now describes a change, so text written for a new song is
+        // cleared rather than sent as an edit instruction.
+        set(s => ({
+            prompt: '',
+            musicEditSource: entry,
+            musicEditResult: null,
+            gemini: { ...s.gemini, referenceAudioPath: null },
+        }));
+    },
+    cancelMusicEdit: () => set({ prompt: '', musicEditSource: null, musicEditResult: null }),
 
     setOpenAISize: (size: OpenAIImageSize) => set(s => ({ openai: { ...s.openai, size } })),
     setOpenAIQuality: (quality: OpenAIImageQuality) => set(s => ({ openai: { ...s.openai, quality } })),
@@ -445,7 +494,7 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
         set({ referenceImageThumbnails: newThumbnails });
     },
 
-    restoreParams: (params: Partial<GenerationParams>) => {
+    restoreParams: (params: Partial<GenerationParams>, musicEditSource: HistoryEntry | null = null) => {
         const state = get();
         const provider = params.provider ?? state.provider;
         // A restored entry may reference a retired model (e.g. Imagen 4, which
@@ -457,7 +506,7 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
         const modelDef = MODEL_DEFINITIONS.find(m => m.id === model);
         const resolvedProvider = modelDef?.provider ?? provider;
 
-        let gemini = state.gemini;
+        let gemini: GeminiParamsState = { ...state.gemini, referenceAudioPath: null };
         if (params.gemini) {
             const g = params.gemini;
             // Clamp aspect ratio / quality against the resolved model so a
@@ -493,6 +542,8 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
                         : GEMINI_TTS_STYLE_CUSTOM_ID
                     : state.gemini.styleSelection,
                 voice: g.voice ?? state.gemini.voice,
+                referenceAudioPath: gd?.supportsReferenceAudio ? (g.referenceAudioPath ?? null) : null,
+                referenceAudioMode: g.referenceAudioMode ?? state.gemini.referenceAudioMode,
             };
         }
 
@@ -560,6 +611,8 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
             editMode,
             gemini,
             openai,
+            musicEditSource: modelDef?.gemini?.supportsMusicEdit ? musicEditSource : null,
+            musicEditResult: null,
         });
 
         // Fetch any thumbnails we don't already have cached so the restored
@@ -576,15 +629,13 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
         const state = get();
         const modelDef = MODEL_DEFINITIONS.find(m => m.id === state.model);
         const isVideo = modelDef?.mediaType === 'video';
+        const editSourceId = modelDef?.gemini?.supportsMusicEdit ? state.musicEditSource?.id : undefined;
 
         set({ isGenerating: true, error: null, generationProgress: null });
 
-        let unsubProgress: (() => void) | null = null;
-        if (isVideo) {
-            unsubProgress = window.imaginai.onGenerationProgress(progress => {
-                set({ generationProgress: progress });
-            });
-        }
+        const unsubProgress = window.imaginai.onGenerationProgress(progress => {
+            set({ generationProgress: progress });
+        });
 
         try {
             // Build provider-specific sub-object. The renderer never collects a
@@ -608,6 +659,10 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
                     ? resolveGeminiImageTask(modelDef, state.gemini.imageTask)
                     : undefined;
                 const isUpscale = imageTask === 'upscale';
+                const referenceAudioPath =
+                    caps?.supportsReferenceAudio && !editSourceId
+                        ? (state.gemini.referenceAudioPath ?? undefined)
+                        : undefined;
                 geminiSub = {
                     negativePrompt: isUpscale ? '' : state.gemini.negativePrompt,
                     aspectRatio: state.gemini.aspectRatio,
@@ -622,6 +677,9 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
                         caps?.supportsBackground && (imageTask ?? DEFAULT_GEMINI_IMAGE_TASK) === 'generate'
                             ? state.gemini.background
                             : undefined,
+                    referenceAudioPath,
+                    referenceAudioMode: referenceAudioPath ? state.gemini.referenceAudioMode : undefined,
+                    musicEditSourceId: editSourceId,
                 };
             }
             const isUpscaleRequest = geminiSub?.imageTask === 'upscale';
@@ -647,7 +705,7 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
                 prompt: isUpscaleRequest ? '' : state.prompt,
                 numberOfImages: state.numberOfImages,
                 referenceImagePaths: state.referenceImagePaths,
-                editMode: isUpscaleRequest ? false : state.editMode,
+                editMode: isUpscaleRequest ? false : state.editMode || editSourceId !== undefined,
                 gemini: geminiSub,
                 openai: openaiSub,
             };
@@ -656,6 +714,10 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
             if (!result.success) {
                 set({ error: result.error });
                 throw new Error('Generation failed');
+            }
+            const [song] = result.entries;
+            if (editSourceId && song?.gemini?.musicEditable && get().musicEditSource?.id === editSourceId) {
+                set({ musicEditResult: song });
             }
         } catch (err) {
             if (!get().error) {
@@ -670,10 +732,11 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
             }
             throw err;
         } finally {
-            unsubProgress?.();
+            unsubProgress();
             set({ isGenerating: false, generationProgress: null });
         }
     },
 
+    reportError: (apiStatus: string) => set({ error: { httpStatus: 0, apiCode: null, apiStatus, apiMessage: null } }),
     clearError: () => set({ error: null }),
 }));

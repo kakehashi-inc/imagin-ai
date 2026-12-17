@@ -63,6 +63,11 @@ export type GeminiVideoDuration = 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 
 // ModelDefinition.gemini.supportedResolutions.
 export type GeminiVideoResolution = '360p' | '720p' | '1080p' | '4k';
 
+// How an attached instrumental recording is used (Gemini music). 'style' takes
+// its feel as a reference for a new song; 'arrange' keeps the new song on the
+// recording's own timeline.
+export type GeminiReferenceAudioMode = 'style' | 'arrange';
+
 // Aspect ratio grouping for UI (Gemini)
 export type GeminiAspectRatioGroup = 'square' | 'landscape' | 'portrait';
 
@@ -171,6 +176,12 @@ export type ModelDefinition = {
         // multi-object cutouts, upscaling several inputs, layered SVG). When
         // false only the final image of each response is kept. Default: false.
         returnsMultipleImages?: boolean;
+        // Whether the model accepts one instrumental audio clip as a reference.
+        // Default: false.
+        supportsReferenceAudio?: boolean;
+        // Whether songs made with the model can be edited in later requests.
+        // Default: false.
+        supportsMusicEdit?: boolean;
     };
     // OpenAI-only block (set when provider === 'openai')
     openai?: {
@@ -220,6 +231,12 @@ export type GenerationParams = {
         imageTask?: GeminiImageTask;
         thinkingLevel?: GeminiThinkingLevel;
         background?: GeminiImageBackground;
+        // Instrumental recording (WAV / MP3) sent along with the prompt, and how
+        // it is used. Never set together with musicEditSourceId.
+        referenceAudioPath?: string;
+        referenceAudioMode?: GeminiReferenceAudioMode;
+        // Id of the history entry whose song the prompt edits.
+        musicEditSourceId?: string;
     };
     openai?: {
         size: OpenAIImageSize;
@@ -281,10 +298,17 @@ export type HistoryEntry = {
         background?: GeminiImageBackground;
         // Layered SVG saved next to the PNG preview (image task 'svg').
         svgPath?: string;
+        // Instrumental recording the song was made from, and how it was used.
+        referenceAudioPath?: string;
+        referenceAudioMode?: GeminiReferenceAudioMode;
+        // Id of the history entry this song is an edit of.
+        musicEditSourceId?: string;
+        // True when the data needed to edit this song is stored next to it.
+        musicEditable?: boolean;
 
         // --- Response metadata (stored only; not displayed) -------------------
-        // generateContent diagnostics. Present only on entries made through
-        // generateContent; kept so those JSON files stay typed.
+        // generateContent diagnostics. Present only on image entries made
+        // through generateContent; kept so those JSON files stay typed.
         finishReason?: string;
         finishMessage?: string;
         safetyRatings?: Array<{ category?: string; probability?: string; blocked?: boolean }>;

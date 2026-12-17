@@ -16,10 +16,16 @@ import {
 import { useTranslation } from 'react-i18next';
 import { useGenerationStore } from '../stores/generation-store';
 import { useAppStore } from '../stores/app-store';
-import { GEMINI_TTS_STYLE_CUSTOM_ID, MODEL_DEFINITIONS, resolveGeminiImageTask } from '../../shared/constants';
+import {
+    GEMINI_TTS_STYLE_CUSTOM_ID,
+    MODEL_DEFINITIONS,
+    isReferenceAudioFile,
+    resolveGeminiImageTask,
+} from '../../shared/constants';
 import AttachFileIcon from '@mui/icons-material/AttachFile';
 import CloseIcon from '@mui/icons-material/Close';
 import AudioTagsDialog from './AudioTagsDialog';
+import { MusicEditExamplesButton, MusicEditSourceCard, ReferenceAudioCard } from './MusicInputCards';
 
 export default function PromptPanel() {
     const { t } = useTranslation();
@@ -32,6 +38,7 @@ export default function PromptPanel() {
         referenceImagePaths,
         referenceImageThumbnails,
         editMode,
+        musicEditSource,
         setPrompt,
         addReferenceImages,
         removeReferenceImage,
@@ -40,10 +47,13 @@ export default function PromptPanel() {
         setGeminiStyleSelection,
         setGeminiStyleInstruction,
         setEditMode,
+        setGeminiReferenceAudio,
     } = useGenerationStore();
 
     const currentModel = MODEL_DEFINITIONS.find(m => m.id === model);
     const supportsImageInput = currentModel?.supportsReferenceFile === true;
+    // A song being edited is itself the audio input, so nothing else attaches.
+    const supportsAudioInput = currentModel?.gemini?.supportsReferenceAudio === true && !musicEditSource;
     const supportsImageEdit = currentModel?.supportsImageEdit === true;
     // Common across providers. Negative prompt is wired to whichever provider
     // sub-state is active (gemini.negativePrompt / openai.negativePrompt).
@@ -79,13 +89,23 @@ export default function PromptPanel() {
         }
     };
 
+    const handleSelectAudio = async () => {
+        const audioPath = await window.imaginai.selectAudio();
+        if (audioPath) setGeminiReferenceAudio(audioPath);
+    };
+
     const handleDrop = (e: React.DragEvent) => {
         e.preventDefault();
-        if (!supportsImageInput) return;
-        const files = Array.from(e.dataTransfer.files);
-        const imagePaths = files.filter(f => /\.(png|jpe?g|webp)$/i.test(f.name)).map(f => f.path);
-        if (imagePaths.length > 0) {
-            addReferenceImages(imagePaths);
+        const paths = Array.from(e.dataTransfer.files)
+            .map(f => window.imaginai.getPathForFile(f))
+            .filter(Boolean);
+        if (supportsImageInput) {
+            const imagePaths = paths.filter(p => /\.(png|jpe?g|webp)$/i.test(p));
+            if (imagePaths.length > 0) addReferenceImages(imagePaths);
+        }
+        if (supportsAudioInput) {
+            const audioPath = paths.find(isReferenceAudioFile);
+            if (audioPath) setGeminiReferenceAudio(audioPath);
         }
     };
 
@@ -144,7 +164,9 @@ export default function PromptPanel() {
                 </>
             )}
 
-            {/* Prompt label row (audio tags button) */}
+            {musicEditSource && <MusicEditSourceCard />}
+
+            {/* Prompt label row (audio tags / edit examples button) */}
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                 <Typography variant='body2' sx={{ fontWeight: 500 }}>
                     {t(isVoiceModel ? 'prompt.labelTts' : 'prompt.label')}
@@ -159,7 +181,10 @@ export default function PromptPanel() {
                         {t('audioTags.button.label')}
                     </Button>
                 )}
+                {musicEditSource && <MusicEditExamplesButton />}
             </Box>
+
+            {supportsAudioInput && gemini.referenceAudioPath && <ReferenceAudioCard />}
 
             {/* Reference image attachment block */}
             {supportsImageInput && referenceImagePaths.length > 0 && (
@@ -234,9 +259,11 @@ export default function PromptPanel() {
                     placeholder={t(
                         isVoiceModel
                             ? 'prompt.placeholderTts'
-                            : isMusicModel
-                              ? 'prompt.placeholderMusic'
-                              : 'prompt.placeholder'
+                            : musicEditSource
+                              ? 'prompt.placeholderMusicEdit'
+                              : isMusicModel
+                                ? 'prompt.placeholderMusic'
+                                : 'prompt.placeholder'
                     )}
                     value={prompt}
                     onChange={e => setPrompt(e.target.value)}
@@ -273,6 +300,16 @@ export default function PromptPanel() {
                                 variant='text'
                             >
                                 {t('referenceImages.selectFiles')}
+                            </Button>
+                        )}
+                        {supportsAudioInput && (
+                            <Button
+                                size='small'
+                                startIcon={<AttachFileIcon />}
+                                onClick={handleSelectAudio}
+                                variant='text'
+                            >
+                                {t('music.reference.attach')}
                             </Button>
                         )}
                     </Box>

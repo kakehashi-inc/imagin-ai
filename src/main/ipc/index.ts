@@ -1,7 +1,7 @@
 import { ipcMain, dialog, BrowserWindow, screen, nativeTheme } from 'electron';
 import path from 'path';
 import fs from 'fs';
-import { IPC_CHANNELS, MODEL_DEFINITIONS, HISTORY_MAX_COUNT } from '../../shared/constants';
+import { IPC_CHANNELS, MODEL_DEFINITIONS, HISTORY_MAX_COUNT, REFERENCE_AUDIO_EXTENSIONS } from '../../shared/constants';
 import { loadSettings, mergeSettings, ensureHistoryDir } from '../services/settings-service';
 import {
     getApiKeysData,
@@ -14,6 +14,7 @@ import { generateImages, isProviderApiError, setGenerationProgressCallback } fro
 import {
     getAllHistory,
     getHistoryPage,
+    getHistoryEntry,
     getHistoryCount,
     deleteHistoryEntry,
     deleteAllHistory,
@@ -49,7 +50,7 @@ export function registerIpcHandlers() {
     ipcMain.handle(IPC_CHANNELS.SETTINGS_CHANGE_HISTORY_DIR, async (_e, newDir: string, moveExisting: boolean) => {
         try {
             if (moveExisting) {
-                moveHistoryDir(newDir);
+                await moveHistoryDir(newDir);
             } else {
                 ensureHistoryDir(newDir);
             }
@@ -86,7 +87,7 @@ export function registerIpcHandlers() {
     // --- Generation ---
     ipcMain.handle(
         IPC_CHANNELS.GENERATION_EXECUTE,
-        async (_e, params: GenerationParams): Promise<import('../../shared/types').GenerationResult> => {
+        async (e, params: GenerationParams): Promise<import('../../shared/types').GenerationResult> => {
             // Check history limit
             const count = getHistoryCount();
             if (count >= HISTORY_MAX_COUNT) {
@@ -110,9 +111,9 @@ export function registerIpcHandlers() {
             // single "audio-like" abstraction in shared code.
             const producesAudioFile = modelDef?.mediaType === 'music' || modelDef?.mediaType === 'voice';
 
-            // Set up progress callback for video generation
-            const win = BrowserWindow.getFocusedWindow();
-            if (isVideo && win) {
+            // Forward elapsed-time progress to the requesting window
+            const win = BrowserWindow.fromWebContents(e.sender);
+            if (win) {
                 setGenerationProgressCallback(progress => {
                     if (!win.isDestroyed()) {
                         win.webContents.send(IPC_CHANNELS.GENERATION_PROGRESS, progress);
@@ -136,7 +137,8 @@ export function registerIpcHandlers() {
                             result.mimeType,
                             result.audioTexts,
                             elapsedMs,
-                            result.perItemMeta?.[i]
+                            result.perItemMeta?.[i],
+                            result.musicEditData
                         )
                     );
                 } else if (isVideo) {
@@ -183,6 +185,10 @@ export function registerIpcHandlers() {
 
     ipcMain.handle(IPC_CHANNELS.HISTORY_GET_PAGE, async (_e, offset: number, limit: number) => {
         return getHistoryPage(offset, limit);
+    });
+
+    ipcMain.handle(IPC_CHANNELS.HISTORY_GET_ENTRY, async (_e, id: string) => {
+        return getHistoryEntry(id);
     });
 
     ipcMain.handle(IPC_CHANNELS.HISTORY_GET_COUNT, async () => {
@@ -290,6 +296,19 @@ export function registerIpcHandlers() {
         });
 
         return result.canceled ? [] : result.filePaths;
+    });
+
+    ipcMain.handle(IPC_CHANNELS.DIALOG_SELECT_AUDIO, async () => {
+        const win = BrowserWindow.getFocusedWindow();
+        if (!win) return null;
+
+        const result = await dialog.showOpenDialog(win, {
+            title: 'Select Audio',
+            filters: [{ name: 'Audio', extensions: [...REFERENCE_AUDIO_EXTENSIONS] }],
+            properties: ['openFile'],
+        });
+
+        return result.canceled ? null : result.filePaths[0] || null;
     });
 
     ipcMain.handle(IPC_CHANNELS.DIALOG_SELECT_DIRECTORY, async () => {

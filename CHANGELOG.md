@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.4] - 2026-12-18
+
+### Added
+
+- **Lyria 4**, Google's newest music model, joins Lyria 3 Clip and Lyria 3.5. It makes songs of about 45 seconds to 5 minutes for $0.10 each and needs a paid-tier API key. Images cannot be attached.
+    - **Edit a song**: right-click a Lyria 4 song in the history, choose **Edit This Song**, and describe the change, such as replacing a passage or extending the ending. Your original stays, and the result is added as a new song you can edit further. Each edit costs $0.10.
+    - **Use your own audio**: attach an instrumental WAV or MP3 to get a new song in its style, or an arrangement built on it. To use a song from the history, right-click it and choose **Add to Prompt**.
+- Music generation now shows the elapsed time.
+
+### Changed
+
+- Reference prices are now as of 2026.12.18. No prices changed.
+
+### Fixed
+
+- Past results now open after you move the history to another folder, including history you moved earlier.
+- You can now move the history to a folder on another drive. If a move fails, Settings tells you and the history stays where it was.
+- You can attach images by dropping them on the prompt field again.
+- The elapsed time of a video generation no longer stops while you use another app.
+- When a request is blocked by a content filter or takes too long, the error message now says so.
+
 ## [0.7.3] - 2026-12-09
 
 ### Added

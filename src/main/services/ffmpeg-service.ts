@@ -120,62 +120,22 @@ export function isFfmpegAvailable(): boolean {
     return getFfmpegPath() !== null;
 }
 
-// Result of an in-memory PCM->MP3 encode attempt.
+// Result of an in-memory MP3 encode attempt.
 // Carries the failure reason so the caller can log/surface it, instead of being lost as `null`.
-export type EncodePcmResult = { ok: true; data: Buffer } | { ok: false; reason: string };
+export type EncodeMp3Result = { ok: true; data: Buffer } | { ok: false; reason: string };
 
-// Encode raw PCM buffer to MP3 using ffmpeg (libmp3lame).
-export function encodePcmToMp3(
-    pcm: Buffer,
-    sampleRate: number,
-    channels: number,
-    bitsPerSample: number
-): EncodePcmResult {
+// Runs ffmpeg with arguments that write MP3 to stdout and returns the bytes.
+function runMp3Encode(args: string[], input?: Buffer): EncodeMp3Result {
     const ffmpeg = getFfmpegPath();
     if (!ffmpeg) {
         return { ok: false, reason: 'ffmpeg binary not available' };
     }
-
-    const formatMap: Record<number, string> = { 8: 'u8', 16: 's16le', 24: 's24le', 32: 's32le' };
-    const pcmFormat = formatMap[bitsPerSample] ?? 's16le';
-
     try {
-        // Output: MP3 CBR 160 kbps, 48 kHz, mono (speech-oriented preset)
-        const result = spawnSync(
-            ffmpeg,
-            [
-                '-hide_banner',
-                '-loglevel',
-                'error',
-                // Input (raw PCM from Gemini TTS)
-                '-f',
-                pcmFormat,
-                '-ar',
-                String(sampleRate),
-                '-ac',
-                String(channels),
-                '-i',
-                'pipe:0',
-                // Output (MP3)
-                '-codec:a',
-                'libmp3lame',
-                '-b:a',
-                '160k',
-                '-ar',
-                '48000',
-                '-ac',
-                '1',
-                '-f',
-                'mp3',
-                'pipe:1',
-            ],
-            {
-                input: pcm,
-                maxBuffer: 256 * 1024 * 1024,
-                timeout: 60000,
-            }
-        );
-
+        const result = spawnSync(ffmpeg, ['-hide_banner', '-loglevel', 'error', ...args], {
+            input,
+            maxBuffer: 256 * 1024 * 1024,
+            timeout: 60000,
+        });
         if (result.error) {
             return { ok: false, reason: `ffmpeg spawn error: ${result.error.message}` };
         }
@@ -193,6 +153,65 @@ export function encodePcmToMp3(
     } catch (err) {
         return { ok: false, reason: err instanceof Error ? err.message : String(err) };
     }
+}
+
+// Encode an audio file to a 320 kbps, 48 kHz stereo MP3.
+export function encodeAudioFileToMp3(audioPath: string): EncodeMp3Result {
+    return runMp3Encode([
+        '-i',
+        audioPath,
+        '-vn',
+        '-codec:a',
+        'libmp3lame',
+        '-b:a',
+        '320k',
+        '-ar',
+        '48000',
+        '-ac',
+        '2',
+        '-f',
+        'mp3',
+        'pipe:1',
+    ]);
+}
+
+// Encode raw PCM buffer to MP3 using ffmpeg (libmp3lame).
+export function encodePcmToMp3(
+    pcm: Buffer,
+    sampleRate: number,
+    channels: number,
+    bitsPerSample: number
+): EncodeMp3Result {
+    const formatMap: Record<number, string> = { 8: 'u8', 16: 's16le', 24: 's24le', 32: 's32le' };
+    const pcmFormat = formatMap[bitsPerSample] ?? 's16le';
+
+    // Output: MP3 CBR 160 kbps, 48 kHz, mono (speech-oriented preset)
+    return runMp3Encode(
+        [
+            // Input (raw PCM)
+            '-f',
+            pcmFormat,
+            '-ar',
+            String(sampleRate),
+            '-ac',
+            String(channels),
+            '-i',
+            'pipe:0',
+            // Output (MP3)
+            '-codec:a',
+            'libmp3lame',
+            '-b:a',
+            '160k',
+            '-ar',
+            '48000',
+            '-ac',
+            '1',
+            '-f',
+            'mp3',
+            'pipe:1',
+        ],
+        pcm
+    );
 }
 
 // Wrap raw PCM in a minimal WAV (RIFF) container. Pure JS, no external dependencies,

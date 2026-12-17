@@ -25,8 +25,14 @@ import {
 import { useTranslation } from 'react-i18next';
 import { useHistoryStore } from '../stores/history-store';
 import { useGenerationStore } from '../stores/generation-store';
+import { useAppStore } from '../stores/app-store';
 import type { HistoryEntry, MediaType } from '../../shared/types';
-import { ALL_MODEL_DEFINITIONS, DEFAULT_OPENAI_MODERATION, MODEL_DEFINITIONS } from '../../shared/constants';
+import {
+    ALL_MODEL_DEFINITIONS,
+    DEFAULT_OPENAI_MODERATION,
+    MODEL_DEFINITIONS,
+    isReferenceAudioFile,
+} from '../../shared/constants';
 import ProviderIcon from './ProviderIcon';
 import ImageIcon from '@mui/icons-material/Image';
 import VideocamIcon from '@mui/icons-material/Videocam';
@@ -99,10 +105,20 @@ export default function HistoryPanel() {
         hasMore,
         isLoading,
     } = useHistoryStore();
-    const { model, addReferenceImages, restoreParams } = useGenerationStore();
+    const {
+        model,
+        musicEditSource,
+        addReferenceImages,
+        setGeminiReferenceAudio,
+        startMusicEdit,
+        restoreParams,
+        reportError,
+    } = useGenerationStore();
+    const activeProvider = useAppStore(s => s.activeKeyInfo?.provider);
 
     const currentModel = MODEL_DEFINITIONS.find(m => m.id === model);
     const supportsImageInput = currentModel?.supportsReferenceFile === true;
+    const supportsAudioInput = currentModel?.gemini?.supportsReferenceAudio === true && !musicEditSource;
 
     const [contextMenu, setContextMenu] = React.useState<ContextMenuState>(null);
     const [headerMenuAnchor, setHeaderMenuAnchor] = React.useState<HTMLElement | null>(null);
@@ -168,6 +184,8 @@ export default function HistoryPanel() {
     const loadingRef = React.useRef(new Set<string>());
     React.useEffect(() => {
         for (const entry of filteredEntries) {
+            // Audio entries show an icon and have no thumbnail.
+            if (entry.mediaType === 'music' || entry.mediaType === 'voice') continue;
             const thumbPath = entry.generatedImagePaths[0];
             if (thumbPath && !thumbnails.has(thumbPath) && !loadingRef.current.has(thumbPath)) {
                 loadingRef.current.add(thumbPath);
@@ -231,10 +249,28 @@ export default function HistoryPanel() {
 
     const handleCloseContextMenu = () => setContextMenu(null);
 
-    const handleAddToPrompt = () => {
-        if (contextMenu?.entry) {
-            addReferenceImages(contextMenu.entry.generatedImagePaths);
+    // Whether an entry's result can be attached to the prompt of the current
+    // model: images as reference images, songs as a reference recording.
+    const canAddToPrompt = (entry: HistoryEntry | undefined): boolean => {
+        if (entry?.mediaType === 'image') return supportsImageInput;
+        if (entry?.mediaType === 'music') {
+            return supportsAudioInput && isReferenceAudioFile(entry.generatedImagePaths[0] ?? '');
         }
+        return false;
+    };
+
+    const handleAddToPrompt = () => {
+        const entry = contextMenu?.entry;
+        if (entry?.mediaType === 'music') {
+            setGeminiReferenceAudio(entry.generatedImagePaths[0]);
+        } else if (entry) {
+            addReferenceImages(entry.generatedImagePaths);
+        }
+        handleCloseContextMenu();
+    };
+
+    const handleEditMusic = () => {
+        if (contextMenu?.entry) startMusicEdit(contextMenu.entry);
         handleCloseContextMenu();
     };
 
@@ -260,48 +296,58 @@ export default function HistoryPanel() {
         handleCloseContextMenu();
     };
 
-    const handleRestoreParams = () => {
-        if (contextMenu?.entry) {
-            const e = contextMenu.entry;
+    const handleRestoreParams = async () => {
+        const e = contextMenu?.entry;
+        handleCloseContextMenu();
+        if (e) {
+            const editSourceId = e.gemini?.musicEditSourceId;
+            const editSource = editSourceId ? await window.imaginai.getHistoryEntry(editSourceId) : null;
             // Restore per-provider sub-objects symmetrically; restoreParams in
             // the generation store merges the values into its own sub-state.
-            restoreParams({
-                provider: e.provider,
-                model: e.model,
-                prompt: e.prompt,
-                numberOfImages: e.numberOfImages,
-                referenceImagePaths: e.referenceImagePaths,
-                editMode: e.editMode,
-                gemini: e.gemini
-                    ? {
-                          negativePrompt: e.gemini.negativePrompt,
-                          aspectRatio: e.gemini.aspectRatio,
-                          quality: e.gemini.quality,
-                          duration: e.gemini.videoDuration,
-                          resolution: e.gemini.videoResolution,
-                          styleInstruction: e.gemini.styleInstruction,
-                          voice: e.gemini.voice,
-                          imageTask: e.gemini.imageTask,
-                          thinkingLevel: e.gemini.thinkingLevel,
-                          background: e.gemini.background,
-                      }
-                    : undefined,
-                openai: e.openai
-                    ? {
-                          size: e.openai.size,
-                          quality: e.openai.quality,
-                          outputFormat: e.openai.outputFormat,
-                          background: e.openai.background,
-                          negativePrompt: e.openai.negativePrompt,
-                          // An entry without a moderation value was generated
-                          // with the API default.
-                          moderation: e.openai.moderation ?? DEFAULT_OPENAI_MODERATION,
-                          complexity: e.openai.complexity,
-                      }
-                    : undefined,
-            });
+            restoreParams(
+                {
+                    provider: e.provider,
+                    model: e.model,
+                    prompt: e.prompt,
+                    numberOfImages: e.numberOfImages,
+                    referenceImagePaths: e.referenceImagePaths,
+                    editMode: e.editMode,
+                    gemini: e.gemini
+                        ? {
+                              negativePrompt: e.gemini.negativePrompt,
+                              aspectRatio: e.gemini.aspectRatio,
+                              quality: e.gemini.quality,
+                              duration: e.gemini.videoDuration,
+                              resolution: e.gemini.videoResolution,
+                              styleInstruction: e.gemini.styleInstruction,
+                              voice: e.gemini.voice,
+                              imageTask: e.gemini.imageTask,
+                              thinkingLevel: e.gemini.thinkingLevel,
+                              background: e.gemini.background,
+                              referenceAudioPath: e.gemini.referenceAudioPath,
+                              referenceAudioMode: e.gemini.referenceAudioMode,
+                          }
+                        : undefined,
+                    openai: e.openai
+                        ? {
+                              size: e.openai.size,
+                              quality: e.openai.quality,
+                              outputFormat: e.openai.outputFormat,
+                              background: e.openai.background,
+                              negativePrompt: e.openai.negativePrompt,
+                              // An entry without a moderation value was generated
+                              // with the API default.
+                              moderation: e.openai.moderation ?? DEFAULT_OPENAI_MODERATION,
+                              complexity: e.openai.complexity,
+                          }
+                        : undefined,
+                },
+                editSource
+            );
+            // Without its source song the restored prompt would create a new
+            // song instead of editing one, so say that the source is gone.
+            if (editSourceId && !editSource) reportError('EDIT_SOURCE_MISSING');
         }
-        handleCloseContextMenu();
     };
 
     const handleDeleteEntry = () => {
@@ -781,17 +827,14 @@ export default function HistoryPanel() {
                 anchorReference='anchorPosition'
                 anchorPosition={contextMenu ? { top: contextMenu.mouseY, left: contextMenu.mouseX } : undefined}
             >
-                <MenuItem
-                    onClick={handleAddToPrompt}
-                    disabled={
-                        !supportsImageInput ||
-                        contextMenu?.entry?.mediaType === 'video' ||
-                        contextMenu?.entry?.mediaType === 'music' ||
-                        contextMenu?.entry?.mediaType === 'voice'
-                    }
-                >
+                <MenuItem onClick={handleAddToPrompt} disabled={!canAddToPrompt(contextMenu?.entry)}>
                     {t('contextMenu.addToPrompt')}
                 </MenuItem>
+                {contextMenu?.entry?.gemini?.musicEditable && (
+                    <MenuItem onClick={handleEditMusic} disabled={activeProvider !== contextMenu.entry.provider}>
+                        {t('contextMenu.editMusic')}
+                    </MenuItem>
+                )}
                 {/* A layered SVG entry offers its PNG preview and its SVG as separate saves. */}
                 {contextMenu?.entry?.gemini?.svgPath ? (
                     [

@@ -19,6 +19,7 @@ const CONTENT_SOFT_ERROR_KEYS: Record<string, string> = {
     NO_IMAGES_GENERATED: 'api.error.noImagesGenerated',
     NO_VIDEO_GENERATED: 'api.error.noVideoGenerated',
     NO_MUSIC_GENERATED: 'api.error.noMusicGenerated',
+    MUSIC_BLOCKED: 'api.error.musicBlocked',
     NO_VOICE_GENERATED: 'api.error.noVoiceGenerated',
     NO_RESPONSE: 'api.error.noResponse',
 };
@@ -35,6 +36,10 @@ function errorToI18nKey(error: ApiErrorDetail): string {
         const appErrorMap: Record<string, string> = {
             API_KEY_NOT_SET: 'api.error.keyNotSet',
             HISTORY_LIMIT_EXCEEDED: 'api.error.historyLimitExceeded',
+            REFERENCE_AUDIO_UNREADABLE: 'api.error.referenceAudioUnreadable',
+            REFERENCE_AUDIO_TOO_LONG: 'api.error.referenceAudioTooLong',
+            EDIT_SOURCE_MISSING: 'api.error.editSourceMissing',
+            REQUEST_TIMEOUT: 'api.error.requestTimeout',
         };
         return appErrorMap[apiStatus] ?? 'api.error.unknown';
     }
@@ -60,6 +65,11 @@ function errorToI18nKey(error: ApiErrorDetail): string {
             CONFLICT: 'api.error.alreadyExists',
             ABORTED: 'api.error.internal',
             PAYLOAD_TOO_LARGE: 'api.error.payloadTooLarge',
+            PROHIBITED_CONTENT: 'api.error.contentBlocked',
+            RECITATION: 'api.error.contentBlocked',
+            SAFETY: 'api.error.contentBlocked',
+            BLOCKLIST: 'api.error.contentBlocked',
+            CONTENT_BLOCKED: 'api.error.contentBlocked',
         };
         if (statusMap[apiStatus]) {
             return statusMap[apiStatus];
@@ -109,6 +119,7 @@ export default function GenerateButton() {
         model,
         gemini,
         referenceImagePaths,
+        musicEditSource,
         isGenerating,
         generationProgress,
         error,
@@ -280,12 +291,16 @@ export default function GenerateButton() {
                           : isVoiceModel
                             ? t('generation.generatingSpeech')
                             : isMusicModel
-                              ? t('generation.generatingMusic')
+                              ? generationProgress
+                                  ? t('generation.generatingMusicProgress', {
+                                        elapsed: String(generationProgress.elapsedSeconds),
+                                    })
+                                  : t('generation.generatingMusic')
                               : t('generation.generating')
                     : isVoiceModel
                       ? t('common.generateSpeech')
                       : isMusicModel
-                        ? t('common.generateMusic')
+                        ? t(musicEditSource ? 'common.editMusic' : 'common.generateMusic')
                         : isVideoModel
                           ? t('common.generateVideo')
                           : t('common.generate')}

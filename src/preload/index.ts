@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { IpcApi } from '../shared/ipc';
 
 // IPC channel definitions (local copy to avoid importing shared at runtime)
@@ -23,6 +23,7 @@ const CH = {
     GENERATION_EXECUTE: 'generation:execute',
     HISTORY_GET_ALL: 'history:getAll',
     HISTORY_GET_PAGE: 'history:getPage',
+    HISTORY_GET_ENTRY: 'history:getEntry',
     HISTORY_DELETE: 'history:delete',
     HISTORY_DELETE_ALL: 'history:deleteAll',
     HISTORY_EXPORT_ALL: 'history:exportAll',
@@ -32,6 +33,7 @@ const CH = {
     HISTORY_GET_IMAGE: 'history:getImage',
     DISK_CHECK_SPACE: 'disk:checkSpace',
     DIALOG_SELECT_IMAGES: 'dialog:selectImages',
+    DIALOG_SELECT_AUDIO: 'dialog:selectAudio',
     DIALOG_SELECT_DIRECTORY: 'dialog:selectDirectory',
     IMAGE_VIEWER_OPEN: 'imageViewer:open',
     VIDEO_VIEWER_OPEN: 'videoViewer:open',
@@ -116,6 +118,9 @@ const api: IpcApi = {
     async getHistoryPage(offset, limit) {
         return ipcRenderer.invoke(CH.HISTORY_GET_PAGE, offset, limit);
     },
+    async getHistoryEntry(id) {
+        return ipcRenderer.invoke(CH.HISTORY_GET_ENTRY, id);
+    },
     async deleteHistory(id) {
         return ipcRenderer.invoke(CH.HISTORY_DELETE, id);
     },
@@ -147,8 +152,14 @@ const api: IpcApi = {
     async selectImages() {
         return ipcRenderer.invoke(CH.DIALOG_SELECT_IMAGES);
     },
+    async selectAudio() {
+        return ipcRenderer.invoke(CH.DIALOG_SELECT_AUDIO);
+    },
     async selectDirectory() {
         return ipcRenderer.invoke(CH.DIALOG_SELECT_DIRECTORY);
+    },
+    getPathForFile(file) {
+        return webUtils.getPathForFile(file);
     },
 
     // Image viewer window

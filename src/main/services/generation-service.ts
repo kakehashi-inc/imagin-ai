@@ -2,6 +2,7 @@ import type { GenerationParams, HistoryEntry } from '../../shared/types';
 import { getActiveKeyAndProvider } from './api-key-service';
 import { GeminiApiError, generateWithGemini } from './gemini-service';
 import { OpenAIApiError, generateWithOpenAI } from './openai-service';
+import type { MusicEditData } from './history-service';
 
 // Public re-exports so IPC handlers don't have to know which provider's error
 // class they're catching — they can `instanceof` either type.
@@ -29,6 +30,8 @@ export async function generateImages(params: GenerationParams): Promise<{
     perItemMimeTypes?: string[];
     perItemSvgs?: (Buffer | undefined)[];
     audioTexts?: string[];
+    // Set only for songs that can be edited later.
+    musicEditData?: MusicEditData;
     perItemMeta?: GenerationItemMeta[];
 }> {
     const active = await getActiveKeyAndProvider();
@@ -62,6 +65,7 @@ export async function generateImages(params: GenerationParams): Promise<{
         perItemMimeTypes: result.perItemMimeTypes,
         perItemSvgs: result.perItemSvgs,
         audioTexts: result.audioTexts,
+        musicEditData: result.musicEditData,
         perItemMeta: result.perItemMeta?.map(meta => ({ gemini: meta })),
     };
 }

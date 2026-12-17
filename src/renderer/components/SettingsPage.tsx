@@ -14,6 +14,7 @@ import {
     IconButton,
     InputAdornment,
     InputLabel,
+    LinearProgress,
     Link,
     MenuItem,
     Select,
@@ -24,6 +25,7 @@ import {
 } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '../stores/app-store';
+import { useHistoryStore } from '../stores/history-store';
 import type { ApiKeySlot, ApiKeysData, ApiKeyTestStatus, ApiProvider, ProviderKeySet } from '../../shared/types';
 import { API_KEY_CUSTOM_MAX, API_KEY_SCHEMA_VERSION, makeApiKeyId, parseApiKeyId } from '../../shared/constants';
 import type { AppLanguage, AppTheme } from '../../shared/types';
@@ -419,6 +421,7 @@ function ProviderApiKeySection(props: ProviderApiKeySectionProps) {
 export default function SettingsPage({ onClose }: Props) {
     const { t, i18n } = useTranslation();
     const { settings, setTheme, setLanguage, loadSettings, refreshActiveKeyInfo } = useAppStore();
+    const loadHistory = useHistoryStore(s => s.loadHistory);
 
     const [keysData, setKeysData] = React.useState<ApiKeysData>(emptyData());
     const [keyVisibility, setKeyVisibility] = React.useState<Record<string, boolean>>({});
@@ -434,6 +437,8 @@ export default function SettingsPage({ onClose }: Props) {
         open: false,
         newDir: '',
     });
+    const [isMovingHistory, setIsMovingHistory] = React.useState(false);
+    const [historyDirError, setHistoryDirError] = React.useState(false);
 
     React.useEffect(() => {
         window.imaginai.getApiKeysData().then(data => setKeysData(data));
@@ -535,10 +540,15 @@ export default function SettingsPage({ onClose }: Props) {
     const handleMoveHistoryDir = async (move: boolean) => {
         const newDir = moveDialog.newDir;
         setMoveDialog({ open: false, newDir: '' });
+        setHistoryDirError(false);
+        setIsMovingHistory(move);
         const result = await window.imaginai.changeHistoryDir(newDir, move);
+        setIsMovingHistory(false);
+        setHistoryDirError(!result.success);
         if (result.success) {
             setHistoryDir(result.historyDir);
             await loadSettings();
+            await loadHistory();
         }
     };
 
@@ -634,6 +644,16 @@ export default function SettingsPage({ onClose }: Props) {
                                 {t('settings.historyDir.change')}
                             </Button>
                         </Box>
+                        {historyDirError && (
+                            <Alert
+                                severity='error'
+                                sx={{ mt: 1 }}
+                                variant='outlined'
+                                onClose={() => setHistoryDirError(false)}
+                            >
+                                {t('settings.historyDir.changeError')}
+                            </Alert>
+                        )}
                     </Box>
 
                     {/* API Keys (per-provider, symmetric) */}
@@ -732,6 +752,13 @@ export default function SettingsPage({ onClose }: Props) {
                         {t('common.yes')}
                     </Button>
                 </DialogActions>
+            </Dialog>
+
+            <Dialog open={isMovingHistory} fullWidth maxWidth='xs'>
+                <DialogContent>
+                    <DialogContentText sx={{ mb: 2 }}>{t('settings.historyDir.moving')}</DialogContentText>
+                    <LinearProgress />
+                </DialogContent>
             </Dialog>
         </Box>
     );

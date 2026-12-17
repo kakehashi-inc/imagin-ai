@@ -76,6 +76,8 @@ export default {
     'model.shutdownDate': 'Support ends: {{date}}',
     'gemini.model.note.lyriaClip': 'Fixed 30-second clip',
     'gemini.model.note.lyria': 'Full-length song (a couple of minutes). Steer length and structure in the prompt',
+    'gemini.model.note.lyria4':
+        'Songs of about 45 seconds to 5 minutes. Takes a reference recording and can edit finished songs (each edit is charged as a song). Does not take images',
     'gemini.model.note.omniFlash':
         'With a first and last frame the limit is 10 seconds. Background music and sound effects are set in the prompt. 1080p / 4K are produced by upscaling',
     'gemini.model.freeTier.tts':
@@ -330,6 +332,8 @@ export default {
     'prompt.placeholder': 'Describe the image you want to generate...',
     'prompt.placeholderMusic':
         'Describe the music you want to create (genre, mood, instruments, BPM, etc.). Include lyrics instructions to generate vocals.',
+    'prompt.placeholderMusicEdit':
+        'Say what to change and where (e.g. replace the synth from 0:40 to 0:55 with a guitar solo and keep the rest).',
     'prompt.placeholderTts': 'Enter the text you want read aloud.',
     'prompt.required': 'Prompt is required',
     'prompt.charCount': '{{count}} characters',
@@ -345,14 +349,79 @@ export default {
     'referenceImages.removeTooltip': 'Remove',
     'referenceImages.unsupportedModel': 'This model does not support image input.',
 
+    // Music: reference recording and editing
+    'music.play': 'Play',
+    'music.reference.attach': 'Attach Audio',
+    'music.reference.label': 'Reference recording',
+    'music.reference.mode.style': 'New song in this style',
+    'music.reference.mode.arrange': 'Arrange this recording',
+    'music.reference.hint.style': 'Makes a different, new song that borrows the groove, tempo and sounds.',
+    'music.reference.hint.arrange':
+        'Follows the timeline of the recording while adding or swapping instruments and vocals.',
+    'music.reference.limits':
+        'WAV / MP3, 3 seconds to about 5 minutes. Recordings with singing, speech or humming cannot be used.',
+    'music.edit.source': 'Song to edit',
+    'music.edit.cancel': 'Stop editing',
+    'music.edit.showPlan': 'Show song plan and lyrics',
+    'music.edit.hidePlan': 'Hide song plan and lyrics',
+    'music.edit.continueFromResult': 'Continue from the new song',
+    'music.edit.hint':
+        'The original song is kept and the result is added to the history as a new song. Change one instrument at a time.',
+    'music.edit.examplesButton': 'Edit examples',
+    'music.edit.examples': [
+        {
+            name: 'Replace a passage',
+            text: 'Between 0:40 and 0:55, replace the synth lead with an electric guitar solo while keeping everything before 0:40 and after 0:55 completely unchanged.',
+        },
+        {
+            name: 'Extend the ending',
+            text: 'Extend the end of this song by 35 seconds with a quiet bridge that builds into one final chorus and a clean fade-out.',
+        },
+        {
+            name: 'Add an intro',
+            text: 'Prepend a 15-second quiet intro before the current track starts, keeping the existing song intact after it.',
+        },
+        {
+            name: 'Insert a section',
+            text: 'Insert a 16-second percussive breakdown between the second Chorus and the Outro.',
+        },
+        {
+            name: 'Change the lyrics',
+            text: 'Rewrite the lyrics of Verse 1 to describe a morning after rain while keeping the same melody, vocals and backing arrangement.',
+        },
+        {
+            name: 'Translate the lyrics',
+            text: 'Translate the Chorus into Spanish while keeping the exact same melody, tempo, vocals and backing arrangement.',
+        },
+        {
+            name: 'Change the genre',
+            text: 'Turn the whole track into acoustic jazz while keeping the melody and vocals.',
+        },
+        { name: 'Isolate an instrument', text: 'Isolate only the drum kit and percussion.' },
+        {
+            name: 'Remove an instrument',
+            text: 'Remove the lead guitar across the entire song while keeping vocals, bass and drums unchanged.',
+        },
+        {
+            name: 'Add an instrument',
+            text: 'Add a warm cello counter-melody from Verse 2 through the final chorus.',
+        },
+        {
+            name: 'Swap an instrument',
+            text: 'Swap the synth bass for a warm, fingerpicked electric bass.',
+        },
+    ],
+
     // Generation
     'common.generateVideo': 'Generate Video',
     'common.generateMusic': 'Generate Music',
+    'common.editMusic': 'Edit Song',
     'common.generateSpeech': 'Generate Speech',
     'generation.generating': 'Generating...',
     'generation.generatingVideo': 'Generating video...',
     'generation.generatingMusic': 'Generating music...',
     'generation.generatingSpeech': 'Generating speech...',
+    'generation.generatingMusicProgress': 'Generating music... ({{elapsed}}s)',
     'generation.generatingVideoProgress': 'Generating video... ({{elapsed}}s)',
     'generation.historyLimitExceeded':
         'History limit ({{limit}} entries) exceeded. Please clean up history before generating.',
@@ -390,6 +459,7 @@ export default {
 
     // Context menu
     'contextMenu.addToPrompt': 'Add to Prompt',
+    'contextMenu.editMusic': 'Edit This Song',
     'contextMenu.saveAs': 'Save As...',
     'contextMenu.saveAsPng': 'Save as PNG...',
     'contextMenu.saveAsSvg': 'Save as SVG...',
@@ -444,6 +514,9 @@ export default {
     'settings.historyDir': 'History Save Location',
     'settings.historyDir.change': 'Change',
     'settings.historyDir.moveConfirm': 'Move existing history to the new location?',
+    'settings.historyDir.moving': 'Moving the history...',
+    'settings.historyDir.changeError':
+        'The history save location could not be changed, so the current one stays in use. Check that the new location has enough free space and does not already contain a folder named images or thumbnails.',
     'settings.language.ja': 'Japanese',
     'settings.language.en': 'English',
 
@@ -471,6 +544,7 @@ export default {
     'api.error.unavailable': 'The service is temporarily unavailable due to high demand. Please try again later.',
     'api.error.deadlineExceeded': 'The request timed out on the server. Please try again.',
     'api.error.payloadTooLarge': 'The request data is too large. Please reduce the input size.',
+    'api.error.contentBlocked': 'Blocked by a content filter. See details for the reason.',
     'api.error.unknown': 'An unexpected error occurred. Please try again.',
 
     // Application-level errors
@@ -478,6 +552,13 @@ export default {
     'api.error.noImagesGenerated': 'No images were produced. See details for the reason.',
     'api.error.noVideoGenerated': 'No video was produced. See details for the reason.',
     'api.error.noMusicGenerated': 'No music was produced. See details for the reason.',
+    'api.error.musicBlocked':
+        'A content filter blocked the music. Recordings with singing or humming, names of specific artists or songs, and existing lyrics are subject to blocking.',
+    'api.error.referenceAudioUnreadable':
+        'The reference recording could not be read. Check that the file has not been moved or deleted.',
+    'api.error.referenceAudioTooLong': 'The reference recording is too long. Use one of about 5 minutes or less.',
+    'api.error.requestTimeout': 'Generation was stopped because no response arrived in time. Please try again.',
+    'api.error.editSourceMissing': 'The song to edit was not found in the history.',
     'api.error.noVoiceGenerated': 'No speech was produced. See details for the reason.',
     'api.error.noResponse': 'The API responded but did not include a generation result. See details for the reason.',
     'api.error.historyLimitExceeded':

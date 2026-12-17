@@ -9,6 +9,7 @@ import type {
     GeminiImageBackground,
     GeminiImageTask,
     GeminiQuality,
+    GeminiReferenceAudioMode,
     GeminiThinkingLevel,
     GeminiVideoDuration,
     GeminiVideoResolution,
@@ -100,6 +101,18 @@ export const DEFAULT_NUMBER_OF_IMAGES = 1;
 // documented on v1beta, and some preview models are served only there.
 export const GEMINI_API_VERSION = 'v1beta';
 
+// File extensions accepted for a reference recording (Gemini music).
+export const REFERENCE_AUDIO_EXTENSIONS: readonly string[] = ['wav', 'mp3'];
+// Largest recording sent as is. Base64 grows it by a third, which keeps the
+// whole request below 20 MB, the smallest inline limit the Gemini API documents.
+export const REFERENCE_AUDIO_MAX_INLINE_BYTES = 14 * 1024 * 1024;
+export const DEFAULT_GEMINI_REFERENCE_AUDIO_MODE: GeminiReferenceAudioMode = 'style';
+
+// True when the path has an extension accepted for a reference recording.
+export function isReferenceAudioFile(filePath: string): boolean {
+    return REFERENCE_AUDIO_EXTENSIONS.includes(filePath.split('.').pop()?.toLowerCase() ?? '');
+}
+
 // --- Default values (Gemini) ---
 export const DEFAULT_GEMINI_ASPECT_RATIO: GeminiAspectRatio = '16:9';
 export const DEFAULT_GEMINI_QUALITY: GeminiQuality = '1k';
@@ -131,8 +144,8 @@ export const DEFAULT_OPENAI_MODEL_ID = 'gpt-image-2-flare';
 // https://aistudio.google.com/docs/deprecations,
 // https://developers.openai.com/api/docs/pricing, and
 // https://developers.openai.com/api/docs/guides/image-generation
-// (re-verified November 2026). Both providers' costLabel values were captured on this date.
-export const COST_REFERENCE_DATE = '2026.12.07';
+// Both providers' costLabel values are the prices published on this date.
+export const COST_REFERENCE_DATE = '2026.12.18';
 
 // --- Resolution options (Gemini video) ---
 // Each model narrows this list through `gemini.supportedResolutions`.
@@ -382,9 +395,12 @@ export const MODEL_DEFINITIONS: ModelDefinition[] = [
         },
     },
     // -------------------------------------------------------------------------
-    // Gemini Lyria family (3 Clip -> 3.5), Interactions API
-    // Text-to-music, image-to-music (up to 10 images), lyrics generation.
-    // Output: MP3, 44.1kHz stereo, SynthID watermarked.
+    // Gemini Lyria family (3 Clip -> 3.5 -> 4)
+    // Lyria 3 Clip / 3.5: text-to-music and image-to-music (up to 10 images)
+    // through the Interactions API. Output: MP3, 44.1kHz stereo.
+    // Lyria 4: text-to-music, instrumental audio reference and song editing
+    // through generateContent; takes no images. Output: MP3, 48kHz stereo.
+    // All outputs carry lyrics text and a SynthID watermark.
     // -------------------------------------------------------------------------
     {
         id: 'lyria-3-clip',
@@ -409,6 +425,21 @@ export const MODEL_DEFINITIONS: ModelDefinition[] = [
         maxReferenceImages: 10,
         costLabel: ['$0.08/song'],
         noteKey: 'gemini.model.note.lyria',
+    },
+    {
+        // Lyria 4. Songs of about 45 seconds to 5 minutes. Every request is
+        // billed as one song, including each edit.
+        id: 'lyria-4',
+        apiModelId: 'lyria-4',
+        displayName: 'Lyria 4',
+        provider: 'gemini',
+        mediaType: 'music',
+        costLabel: ['$0.10/song'],
+        noteKey: 'gemini.model.note.lyria4',
+        gemini: {
+            supportsReferenceAudio: true,
+            supportsMusicEdit: true,
+        },
     },
     // -------------------------------------------------------------------------
     // Gemini 3.8 TTS family (text-to-speech, Interactions API)
@@ -818,7 +849,7 @@ export const RETIRED_MODEL_DEFINITIONS: ModelDefinition[] = [
             supportsBackground: false,
         },
     },
-    // GPT Image 1 (shut down 2026/10/23) and GPT Image 1.5 (shuts down
+    // GPT Image 1 (shut down 2026/10/23) and GPT Image 1.5 (shut down
     // 2026/12/1). Migration target: GPT Image 2.6 Flare.
     {
         id: 'gpt-image-1',
@@ -854,7 +885,7 @@ export const RETIRED_MODEL_DEFINITIONS: ModelDefinition[] = [
             supportsBackground: true,
         },
     },
-    // Gemini 3.1 Flash TTS Preview. Shuts down 2026/12/18; the provider names
+    // Gemini 3.1 Flash TTS Preview. Shut down 2026/12/18; the provider names
     // Gemini 3.8 Flash TTS / Flash-Lite TTS as the replacements. Migration
     // target: Gemini 3.8 Flash-Lite TTS, its direct successor.
     {
@@ -988,6 +1019,7 @@ export const IPC_CHANNELS = {
     // History
     HISTORY_GET_ALL: 'history:getAll',
     HISTORY_GET_PAGE: 'history:getPage',
+    HISTORY_GET_ENTRY: 'history:getEntry',
     HISTORY_DELETE: 'history:delete',
     HISTORY_DELETE_ALL: 'history:deleteAll',
     HISTORY_EXPORT_ALL: 'history:exportAll',
@@ -997,6 +1029,7 @@ export const IPC_CHANNELS = {
     HISTORY_GET_IMAGE: 'history:getImage',
     // File dialogs
     DIALOG_SELECT_IMAGES: 'dialog:selectImages',
+    DIALOG_SELECT_AUDIO: 'dialog:selectAudio',
     DIALOG_SELECT_DIRECTORY: 'dialog:selectDirectory',
     // Image viewer window
     IMAGE_VIEWER_OPEN: 'imageViewer:open',

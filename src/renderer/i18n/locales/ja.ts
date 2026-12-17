@@ -76,6 +76,8 @@ export default {
     'model.shutdownDate': 'サポート終了: {{date}}',
     'gemini.model.note.lyriaClip': '30秒固定',
     'gemini.model.note.lyria': 'フルレングス楽曲（数分程度）。曲の長さや構成はプロンプトで指示可能',
+    'gemini.model.note.lyria4':
+        '約45秒〜5分の楽曲。参考音源の添付と、できた曲の再編集に対応（編集も1回ごとに課金されます）。画像の添付には対応していません',
     'gemini.model.note.omniFlash':
         '最初と最後のフレームを指定する場合は10秒までです。BGM・効果音はプロンプトで指定します。1080p / 4K はアップスケールによる出力です',
     'gemini.model.freeTier.tts':
@@ -335,6 +337,8 @@ export default {
     'prompt.placeholder': '生成したい画像を説明してください...',
     'prompt.placeholderMusic':
         '作成したい音楽を説明してください（ジャンル、雰囲気、楽器、BPMなど）。歌詞についての指示を含めると歌詞付きで生成されます。',
+    'prompt.placeholderMusicEdit':
+        'どこをどう変えるかを書いてください（例: 0:40から0:55のシンセをギターソロに差し替え、ほかはそのまま）。',
     'prompt.placeholderTts': '読み上げたいテキストを入力してください。',
     'prompt.required': 'プロンプトは必須です',
     'prompt.charCount': '{{count}}文字',
@@ -350,14 +354,76 @@ export default {
     'referenceImages.removeTooltip': '削除',
     'referenceImages.unsupportedModel': 'このモデルは画像入力に対応していません。',
 
+    // 音楽: 参考音源と再編集
+    'music.play': '再生',
+    'music.reference.attach': '音源を添付',
+    'music.reference.label': '参考音源',
+    'music.reference.mode.style': '雰囲気を参考に新曲',
+    'music.reference.mode.arrange': 'この音源を土台に編曲',
+    'music.reference.hint.style': 'ノリやテンポ、音色を参考にして、別の新しい曲を作ります。',
+    'music.reference.hint.arrange': '音源の時間の流れに合わせて、楽器や歌を加えたり差し替えたりします。',
+    'music.reference.limits': 'WAV / MP3、3秒〜約5分。歌声・話し声・鼻歌が入った音源は使えません。',
+    'music.edit.source': '編集元の曲',
+    'music.edit.cancel': '編集をやめる',
+    'music.edit.showPlan': '曲の構成と歌詞を表示',
+    'music.edit.hidePlan': '曲の構成と歌詞を隠す',
+    'music.edit.continueFromResult': 'できた曲を編集元にする',
+    'music.edit.hint': '元の曲は残り、結果は新しい曲として履歴に追加されます。楽器の変更は1回につき1つです。',
+    'music.edit.examplesButton': '編集の例文',
+    'music.edit.examples': [
+        {
+            name: '一部分を差し替える',
+            text: '0:40から0:55のシンセのメロディをエレキギターのソロに差し替えてください。0:40より前と0:55より後は一切変えないでください。',
+        },
+        {
+            name: '終わりを延ばす',
+            text: '曲の終わりを35秒延ばしてください。静かなブリッジのあと最後のサビで盛り上げ、フェードアウトで終えてください。',
+        },
+        {
+            name: '前にイントロを足す',
+            text: '今の曲が始まる前に15秒の静かなイントロを追加してください。今の曲はその後ろにそのまま残してください。',
+        },
+        {
+            name: '途中にセクションを入れる',
+            text: '2回目のサビとアウトロの間に、16秒の打楽器中心のブレイクを挿入してください。',
+        },
+        {
+            name: '歌詞を変える',
+            text: '1番の歌詞を、雨上がりの朝の内容に書き換えてください。メロディ、声、伴奏は変えないでください。',
+        },
+        {
+            name: '歌詞を翻訳する',
+            text: 'サビの歌詞を英語に翻訳してください。メロディ、テンポ、声、伴奏は変えないでください。',
+        },
+        {
+            name: 'ジャンルを変える',
+            text: 'メロディと歌は残したまま、曲全体をアコースティックなジャズに変えてください。',
+        },
+        { name: '楽器を抜き出す', text: 'ドラムと打楽器だけを抜き出してください。' },
+        {
+            name: '楽器を消す',
+            text: '曲全体からリードギターを取り除いてください。歌、ベース、ドラムは変えないでください。',
+        },
+        {
+            name: '楽器を足す',
+            text: '2番から最後のサビまで、温かいチェロの対旋律を加えてください。',
+        },
+        {
+            name: '楽器を入れ替える',
+            text: 'シンセベースを、指弾きの温かいエレキベースに入れ替えてください。',
+        },
+    ],
+
     // 生成
     'common.generateVideo': '動画を生成',
     'common.generateMusic': '音楽を生成',
+    'common.editMusic': '曲を編集',
     'common.generateSpeech': '読み上げを生成',
     'generation.generating': '生成中...',
     'generation.generatingVideo': '動画を生成中...',
     'generation.generatingMusic': '音楽を生成中...',
     'generation.generatingSpeech': '読み上げを生成中...',
+    'generation.generatingMusicProgress': '音楽を生成中... ({{elapsed}}秒)',
     'generation.generatingVideoProgress': '動画を生成中... ({{elapsed}}秒)',
     'generation.historyLimitExceeded': '履歴が上限({{limit}}件)を超えています。履歴を整理してください。',
     'generation.error': '生成に失敗しました: {{message}}',
@@ -394,6 +460,7 @@ export default {
 
     // コンテキストメニュー
     'contextMenu.addToPrompt': 'プロンプトに追加',
+    'contextMenu.editMusic': 'この曲を編集',
     'contextMenu.saveAs': '名前をつけて保存...',
     'contextMenu.saveAsPng': 'PNG で保存...',
     'contextMenu.saveAsSvg': 'SVG で保存...',
@@ -448,6 +515,9 @@ export default {
     'settings.historyDir': '履歴保存先',
     'settings.historyDir.change': '変更',
     'settings.historyDir.moveConfirm': '既存の履歴を新しい場所に移動しますか？',
+    'settings.historyDir.moving': '履歴を移動しています...',
+    'settings.historyDir.changeError':
+        '履歴保存先を変更できませんでした。元の保存先をそのまま使います。新しい保存先の空き容量と、images または thumbnails という名前のフォルダがすでに無いかを確認してください。',
     'settings.language.ja': '日本語',
     'settings.language.en': '英語',
 
@@ -475,6 +545,7 @@ export default {
     'api.error.unavailable': 'サービスが一時的に利用できません（高負荷のため）。しばらくしてから再試行してください。',
     'api.error.deadlineExceeded': 'サーバー側でリクエストがタイムアウトしました。もう一度お試しください。',
     'api.error.payloadTooLarge': 'リクエストデータが大きすぎます。入力サイズを小さくしてください。',
+    'api.error.contentBlocked': 'コンテンツのフィルターによってブロックされました。詳細を確認してください。',
     'api.error.unknown': '予期しないエラーが発生しました。もう一度お試しください。',
 
     // アプリケーションレベルのエラー
@@ -482,6 +553,13 @@ export default {
     'api.error.noImagesGenerated': '画像が生成されませんでした。詳細を確認してください。',
     'api.error.noVideoGenerated': '動画が生成されませんでした。詳細を確認してください。',
     'api.error.noMusicGenerated': '音楽が生成されませんでした。詳細を確認してください。',
+    'api.error.musicBlocked':
+        'フィルターによって音楽の生成がブロックされました。歌声や鼻歌が入った音源、特定のアーティスト名や曲名、既存の歌詞はブロックの対象です。',
+    'api.error.referenceAudioUnreadable':
+        '参考音源を読み込めませんでした。ファイルが移動・削除されていないか確認してください。',
+    'api.error.referenceAudioTooLong': '参考音源が長すぎます。約5分以内の音源を使ってください。',
+    'api.error.requestTimeout': '制限時間内に応答がなかったため、生成を中断しました。もう一度お試しください。',
+    'api.error.editSourceMissing': '編集元の曲が履歴に見つかりません。',
     'api.error.noVoiceGenerated': '音声が生成されませんでした。詳細を確認してください。',
     'api.error.noResponse': 'APIから応答がありましたが、生成結果が含まれていませんでした。詳細を確認してください。',
     'api.error.historyLimitExceeded': '履歴が上限({{limit}}件)を超えています。履歴を整理してから生成してください。',

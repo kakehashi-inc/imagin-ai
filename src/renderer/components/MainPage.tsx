@@ -37,7 +37,7 @@ export default function MainPage() {
                     </Box>
 
                     {/* Right: Prompt + Generate */}
-                    <Box sx={{ flexGrow: 1, display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <Box sx={{ flexGrow: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
                         <PromptPanel />
                         <GenerateButton />
                     </Box>

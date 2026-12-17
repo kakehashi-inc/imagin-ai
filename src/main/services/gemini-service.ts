@@ -1,12 +1,13 @@
 import fs from 'fs';
 import { GoogleGenAI } from '@google/genai';
-import type { Interactions } from '@google/genai';
+import type { GenerateContentResponse, Part } from '@google/genai';
 import type {
     ApiErrorDetail,
     GeminiAspectRatio,
     GeminiImageBackground,
     GeminiImageTask,
     GeminiQuality,
+    GeminiReferenceAudioMode,
     GeminiThinkingLevel,
     GeminiVideoResolution,
     GenerationParams,
@@ -19,17 +20,21 @@ import type {
 // can just spread it into the entry without any field-by-field mapping.
 type GeminiResponseMeta = Partial<NonNullable<HistoryEntry['gemini']>>;
 import {
+    DEFAULT_GEMINI_REFERENCE_AUDIO_MODE,
     DEFAULT_GEMINI_VIDEO_DURATION,
     DEFAULT_GEMINI_VIDEO_RESOLUTION,
     GEMINI_API_VERSION,
     MODEL_DEFINITIONS,
+    REFERENCE_AUDIO_MAX_INLINE_BYTES,
     REFERENCE_IMAGE_JPEG_QUALITY,
     REFERENCE_IMAGE_MAX_LONG_EDGE,
     resolveApiModelId,
     resolveGeminiImageTask,
     resolveMaxReferenceImages,
 } from '../../shared/constants';
-import { encodePcmToMp3, wrapPcmAsWav } from './ffmpeg-service';
+import { encodeAudioFileToMp3, encodePcmToMp3, wrapPcmAsWav } from './ffmpeg-service';
+import { loadMusicEditSource } from './history-service';
+import type { MusicEditData } from './history-service';
 import { isJpeg, isPng, pngHasAlpha } from '../utils/image-bytes';
 
 // =============================================================================
@@ -43,25 +48,45 @@ export class GeminiApiError extends Error {
     }
 }
 
-// SDK error -> ApiErrorDetail. The SDK throws plain Error objects for HTTP
-// failures; the response body (if JSON) is embedded in the message. We extract
-// it best-effort so the error panel can show the API status/code.
+// The `error` object of an API error body. generateContent reports a numeric
+// `code` with a gRPC `status`; the Interactions API reports a lowercase string
+// `code` alone, which is upper-cased here so both read as an apiStatus.
+function readApiErrorBody(body: unknown, httpStatus: number, fallbackMessage: string): ApiErrorDetail | null {
+    if (!body || typeof body !== 'object') return null;
+    const outer = body as Record<string, unknown>;
+    const apiErr = (outer.error && typeof outer.error === 'object' ? outer.error : outer) as Record<string, unknown>;
+    const numericCode = typeof apiErr.code === 'number' ? apiErr.code : null;
+    const stringCode = typeof apiErr.code === 'string' && apiErr.code ? apiErr.code.toUpperCase() : null;
+    const status = typeof apiErr.status === 'string' ? apiErr.status : stringCode;
+    if (numericCode === null && status === null) return null;
+    return {
+        httpStatus: httpStatus || (numericCode ?? 0),
+        apiCode: numericCode,
+        apiStatus: status,
+        apiMessage: typeof apiErr.message === 'string' ? apiErr.message : fallbackMessage,
+    };
+}
+
+// SDK error -> ApiErrorDetail. Interactions API errors carry the HTTP status and
+// the parsed body as properties; generateContent errors carry the HTTP status
+// and embed the JSON body in the message.
 function toApiErrorDetail(err: unknown): ApiErrorDetail {
     const message = err instanceof Error ? err.message : String(err);
-    // Try to recover structured fields from a stringified JSON body within the message.
+    // Raised when a request runs past its client-side limit.
+    if (err instanceof Error && err.name === 'AbortError') {
+        return { httpStatus: 0, apiCode: null, apiStatus: 'REQUEST_TIMEOUT', apiMessage: message };
+    }
+    const props = (err && typeof err === 'object' ? err : {}) as { status?: unknown; error?: unknown };
+    const httpStatus = typeof props.status === 'number' ? props.status : 0;
+
+    const fromBody = readApiErrorBody(props.error, httpStatus, message);
+    if (fromBody) return fromBody;
+
     const jsonMatch = message.match(/\{[\s\S]*"error"[\s\S]*\}/);
     if (jsonMatch) {
         try {
-            const parsed = JSON.parse(jsonMatch[0]);
-            const apiErr = parsed?.error;
-            if (apiErr && typeof apiErr === 'object') {
-                return {
-                    httpStatus: typeof apiErr.code === 'number' ? apiErr.code : 0,
-                    apiCode: typeof apiErr.code === 'number' ? apiErr.code : null,
-                    apiStatus: typeof apiErr.status === 'string' ? apiErr.status : null,
-                    apiMessage: typeof apiErr.message === 'string' ? apiErr.message : message,
-                };
-            }
+            const fromMessage = readApiErrorBody(JSON.parse(jsonMatch[0]), httpStatus, message);
+            if (fromMessage) return fromMessage;
         } catch {
             // fall through
         }
@@ -69,7 +94,7 @@ function toApiErrorDetail(err: unknown): ApiErrorDetail {
     // Pattern match an HTTP status from the message ("got status: 401 ...").
     const statusMatch = message.match(/status[:\s]+(\d{3})/i);
     return {
-        httpStatus: statusMatch ? Number(statusMatch[1]) : 0,
+        httpStatus: httpStatus || (statusMatch ? Number(statusMatch[1]) : 0),
         apiCode: null,
         apiStatus: null,
         apiMessage: message,
@@ -144,7 +169,7 @@ function prepareReferenceImage(imgPath: string, mode: ReferenceImageMode): { mim
 }
 
 // =============================================================================
-// Progress callback (consumed by the Interactions elapsed-time timers)
+// Progress callback and elapsed-time feedback
 // =============================================================================
 
 let progressCallback: ((progress: GenerationProgress) => void) | null = null;
@@ -153,11 +178,29 @@ export function setGenerationProgressCallback(cb: ((progress: GenerationProgress
     progressCallback = cb;
 }
 
+const PROGRESS_TICK_MS = 5000;
+
+// Runs a generation request and reports the elapsed time while it is pending.
+// Generation is a single synchronous HTTP call that can run for minutes; there
+// is no operation to poll, so a local timer drives the feedback instead.
+async function withElapsedProgress<T>(request: () => Promise<T>): Promise<T> {
+    const startTime = Date.now();
+    const timer = setInterval(() => {
+        progressCallback?.({ status: 'generating', elapsedSeconds: Math.round((Date.now() - startTime) / 1000) });
+    }, PROGRESS_TICK_MS);
+    try {
+        return await request();
+    } finally {
+        clearInterval(timer);
+    }
+}
+
 // =============================================================================
 // Top-level entry point (Gemini only — provider dispatch lives in generation-service.ts)
 // =============================================================================
 
-// Dispatches by mediaType; every Gemini model is served by the Interactions API.
+// Dispatches by mediaType. Music models with song editing are served by
+// generateContent, every other Gemini model by the Interactions API.
 // `perItemMeta` is parallel to the produced buffers — one metadata bag each,
 // persisted onto the corresponding history entry. The metadata is a partial of
 // HistoryEntry.gemini so history-service can spread it directly.
@@ -170,6 +213,7 @@ export async function generateWithGemini(
     perItemMimeTypes?: string[];
     perItemSvgs?: (Buffer | undefined)[];
     audioTexts?: string[];
+    musicEditData?: MusicEditData;
     perItemMeta?: GeminiResponseMeta[];
 }> {
     const ai = new GoogleGenAI({ apiKey, apiVersion: GEMINI_API_VERSION });
@@ -181,7 +225,9 @@ export async function generateWithGemini(
             case 'video':
                 return await generateOmniVideo(ai, params, apiKey);
             case 'music':
-                return await generateMusic(ai, params, apiKey);
+                return modelDef.gemini?.supportsMusicEdit
+                    ? await generateEditableMusic(ai, params)
+                    : await generateMusic(ai, params, apiKey);
             case 'voice':
                 return await generateSpeech(ai, params, apiKey);
             case 'image':
@@ -197,10 +243,8 @@ export async function generateWithGemini(
 // Interactions API (shared by image, video, music and voice)
 // =============================================================================
 //
-// The Gemini API documentation describes every generative-media model through
-// the Interactions API (`/v1beta/interactions`). The client is pinned to that
-// API version because the SDK otherwise defaults to `v1`, where some preview
-// models are not served.
+// Served from `/v1beta/interactions`. The client is pinned to that API version
+// because the SDK otherwise defaults to `v1`, where some models are not served.
 
 // The non-streaming result of interactions.create, taken from the SDK so the
 // fields we read (status, output_*, usage) stay checked against it. The method
@@ -208,11 +252,6 @@ export async function generateWithGemini(
 // which this app never requests — narrow it out by the `status` field that only
 // the resolved interaction carries.
 type InteractionResult = Extract<Awaited<ReturnType<GoogleGenAI['interactions']['create']>>, { status: unknown }>;
-
-// interactions.create is a single synchronous HTTP call that can run for
-// minutes; there is no operation to poll, so a local timer drives the
-// elapsed-time progress feedback instead.
-const INTERACTIONS_PROGRESS_TICK_MS = 5000;
 
 // Interaction id + token usage, in the shape persisted on the history entry.
 function extractInteractionMeta(interaction: InteractionResult): GeminiResponseMeta {
@@ -356,10 +395,8 @@ const API_IMAGE_TASKS: Record<Exclude<GeminiImageTask, 'generate'>, string> = {
     svg: 'svg_layering',
 };
 
-// Request body of an image interaction. The installed SDK types lack the
-// Nano Banana 3 fields (`response_format.background`,
-// `generation_config.image_config.task`); the SDK serializes the body as is, so
-// the request is checked against this shape and handed over through a cast.
+// Request body of an image interaction, limited to the fields and values in use
+// so that a misspelled one is a compile error.
 type ImageInteractionRequest = {
     model: string;
     input: InteractionContentBlock[];
@@ -505,9 +542,7 @@ async function generateGeminiImage(
     // doesn't abort the remaining requests — its diagnostics are collected and
     // only reported if nothing succeeds.
     for (let i = 0; i < params.numberOfImages; i++) {
-        const interaction = (await ai.interactions.create(
-            request as unknown as Interactions.CreateModelInteractionParamsNonStreaming
-        )) as InteractionResult;
+        const interaction: InteractionResult = await ai.interactions.create(request);
 
         const images =
             interaction.status === 'completed'
@@ -585,25 +620,13 @@ async function generateOmniVideo(
         duration: `${duration}s`,
     };
 
-    // Drive the renderer's "generating Xs" feedback with a local timer since
-    // this request has no polling loop to hook into.
-    const startTime = Date.now();
-    const progressTimer = setInterval(() => {
-        if (progressCallback) {
-            progressCallback({ status: 'generating', elapsedSeconds: Math.round((Date.now() - startTime) / 1000) });
-        }
-    }, INTERACTIONS_PROGRESS_TICK_MS);
-
-    let interaction: InteractionResult;
-    try {
-        interaction = await ai.interactions.create({
+    const interaction: InteractionResult = await withElapsedProgress(() =>
+        ai.interactions.create({
             model: resolveApiModelId(params.model),
             input: contents,
             response_format: videoResponseFormat,
-        });
-    } finally {
-        clearInterval(progressTimer);
-    }
+        })
+    );
 
     const video = interaction.output_video;
     if (interaction.status !== 'completed' || !video) {
@@ -630,7 +653,7 @@ async function generateOmniVideo(
 }
 
 // =============================================================================
-// Lyria music (Interactions API via SDK)
+// Lyria 3 Clip / 3.5 music (Interactions API via SDK)
 // =============================================================================
 
 async function generateMusic(
@@ -652,27 +675,15 @@ async function generateMusic(
         { type: 'text', text: params.prompt },
     ];
 
-    // Song generation runs for tens of seconds with no operation to poll, so drive
-    // the elapsed-time feedback from a local timer as the Omni path does.
-    const startTime = Date.now();
-    const progressTimer = setInterval(() => {
-        if (progressCallback) {
-            progressCallback({ status: 'generating', elapsedSeconds: Math.round((Date.now() - startTime) / 1000) });
-        }
-    }, INTERACTIONS_PROGRESS_TICK_MS);
-
-    let interaction: InteractionResult;
-    try {
-        // `response_format` is intentionally omitted: the default output is MP3,
-        // which is what the history store keeps. Passing {type:'audio'} would
-        // switch Lyria 3.5 to WAV.
-        interaction = await ai.interactions.create({
+    // `response_format` is intentionally omitted: the default output is MP3,
+    // which is what the history store keeps. Passing {type:'audio'} would
+    // switch Lyria 3.5 to WAV.
+    const interaction: InteractionResult = await withElapsedProgress(() =>
+        ai.interactions.create({
             model: resolveApiModelId(params.model),
             input: contents,
-        });
-    } finally {
-        clearInterval(progressTimer);
-    }
+        })
+    );
 
     const audio = interaction.output_audio;
     if (interaction.status !== 'completed' || !(audio?.data || audio?.uri)) {
@@ -693,6 +704,144 @@ async function generateMusic(
         mimeType: audio.mime_type ?? 'audio/mpeg',
         audioTexts: texts.length > 0 ? texts : undefined,
         perItemMeta: buffers.map(() => meta),
+    };
+}
+
+// =============================================================================
+// Lyria 4 music (generateContent via SDK)
+// =============================================================================
+//
+// Lyria 4 returns the song as an audio part with an encrypted thought signature
+// that packs the state needed to edit it. Sending the same part back with an
+// instruction edits the song. The signature is stored on disk with the song, so
+// editing does not depend on interactions stored by the API, which expire.
+
+// Client-side limit the API documentation recommends for full-length songs.
+const MUSIC_TIMEOUT_MS = 300_000;
+
+// The API has no field for the role of an attached recording; it follows the
+// wording of the prompt. Each text states one role unambiguously.
+const REFERENCE_AUDIO_INSTRUCTIONS: Record<GeminiReferenceAudioMode, string> = {
+    style: 'Use the attached instrumental audio only as a style reference (groove, tempo and sound palette) and compose a new song.',
+    arrange:
+        'Use the attached instrumental audio as the source track: stay locked to its exact timeline and apply the request above to it.',
+};
+
+// finishReason values that mean a content filter withheld the song.
+const MUSIC_BLOCK_REASONS = ['PROHIBITED_CONTENT', 'SAFETY', 'RECITATION', 'BLOCKLIST'];
+
+// Reads a reference recording for inline delivery. Files over the inline limit
+// are re-encoded to MP3.
+function prepareReferenceAudio(audioPath: string): Part {
+    let data: Buffer;
+    let mimeType: string;
+    try {
+        if (fs.statSync(audioPath).size > REFERENCE_AUDIO_MAX_INLINE_BYTES) {
+            const encoded = encodeAudioFileToMp3(audioPath);
+            if (!encoded.ok) throw new Error(encoded.reason);
+            data = encoded.data;
+            mimeType = 'audio/mpeg';
+        } else {
+            data = fs.readFileSync(audioPath);
+            mimeType = /\.wav$/i.test(audioPath) ? 'audio/wav' : 'audio/mpeg';
+        }
+    } catch (err) {
+        throw appError('REFERENCE_AUDIO_UNREADABLE', err instanceof Error ? err.message : String(err));
+    }
+    if (data.length > REFERENCE_AUDIO_MAX_INLINE_BYTES) {
+        throw appError('REFERENCE_AUDIO_TOO_LONG', audioPath);
+    }
+    return { inlineData: { data: data.toString('base64'), mimeType } };
+}
+
+// The request parts: the song to edit or the reference recording, if any,
+// followed by the prompt.
+function buildMusicParts(params: GenerationParams): Part[] {
+    const g = params.gemini;
+    if (g?.musicEditSourceId) {
+        const source = loadMusicEditSource(g.musicEditSourceId);
+        if (!source) throw appError('EDIT_SOURCE_MISSING');
+        return [
+            {
+                inlineData: { data: source.audio.toString('base64'), mimeType: source.editData.mimeType },
+                thoughtSignature: source.editData.thoughtSignature,
+            },
+            { text: params.prompt },
+        ];
+    }
+    if (g?.referenceAudioPath) {
+        const instruction = REFERENCE_AUDIO_INSTRUCTIONS[g.referenceAudioMode ?? DEFAULT_GEMINI_REFERENCE_AUDIO_MODE];
+        return [prepareReferenceAudio(g.referenceAudioPath), { text: `${params.prompt}\n\n${instruction}` }];
+    }
+    return [{ text: params.prompt }];
+}
+
+// Error for a response without a song. Blocked requests return HTTP 200 and
+// report the reason on the prompt (input filters) or the candidate (output
+// filters).
+function musicMissingError(response: GenerateContentResponse, texts: string[]): GeminiApiError {
+    const feedback = response.promptFeedback;
+    const candidate = response.candidates?.[0];
+    const finishReason = candidate?.finishReason;
+    const blocked = Boolean(feedback?.blockReason) || MUSIC_BLOCK_REASONS.includes(finishReason ?? '');
+    const diagnostics = [
+        feedback?.blockReason ? `blockReason: ${feedback.blockReason}` : '',
+        feedback?.blockReasonMessage ? `blockReasonMessage: ${feedback.blockReasonMessage}` : '',
+        finishReason ? `finishReason: ${finishReason}` : '',
+        candidate?.finishMessage ? `finishMessage: ${candidate.finishMessage}` : '',
+        ...texts,
+    ]
+        .filter(Boolean)
+        .join('\n');
+    return appError(blocked ? 'MUSIC_BLOCKED' : 'NO_MUSIC_GENERATED', diagnostics);
+}
+
+async function generateEditableMusic(
+    ai: GoogleGenAI,
+    params: GenerationParams
+): Promise<{
+    buffers: Buffer[];
+    mimeType: string;
+    audioTexts?: string[];
+    musicEditData?: MusicEditData;
+    perItemMeta: GeminiResponseMeta[];
+}> {
+    const parts = buildMusicParts(params);
+    const response = await withElapsedProgress(() =>
+        ai.models.generateContent({
+            model: resolveApiModelId(params.model),
+            contents: [{ role: 'user', parts }],
+            config: { httpOptions: { timeout: MUSIC_TIMEOUT_MS } },
+        })
+    );
+
+    // Text parts (song plan, lyrics) are interleaved with the audio part. Keep
+    // every text as-is, one per array element.
+    const texts: string[] = [];
+    let song: Part | undefined;
+    for (const part of response.candidates?.[0]?.content?.parts ?? []) {
+        if (part.inlineData?.data) song = part;
+        else if (part.text) texts.push(part.text);
+    }
+    if (!song?.inlineData?.data) throw musicMissingError(response, texts);
+
+    const mimeType = song.inlineData.mimeType ?? 'audio/mpeg';
+    const usage = response.usageMetadata;
+    const meta: GeminiResponseMeta = usage
+        ? {
+              usageTokens: {
+                  promptTokens: usage.promptTokenCount,
+                  candidatesTokens: usage.candidatesTokenCount,
+                  totalTokens: usage.totalTokenCount,
+              },
+          }
+        : {};
+    return {
+        buffers: [Buffer.from(song.inlineData.data, 'base64')],
+        mimeType,
+        audioTexts: texts.length > 0 ? texts : undefined,
+        musicEditData: song.thoughtSignature ? { mimeType, thoughtSignature: song.thoughtSignature } : undefined,
+        perItemMeta: [meta],
     };
 }
 

@@ -53,6 +53,7 @@ export type IpcApi = {
     // History
     getAllHistory(): Promise<HistoryEntry[]>;
     getHistoryPage(offset: number, limit: number): Promise<{ entries: HistoryEntry[]; total: number }>;
+    getHistoryEntry(id: string): Promise<HistoryEntry | null>;
     deleteHistory(id: string): Promise<void>;
     deleteAllHistory(): Promise<void>;
     exportAllHistory(): Promise<{ success: boolean; path?: string }>;
@@ -66,7 +67,11 @@ export type IpcApi = {
 
     // File dialogs
     selectImages(): Promise<string[]>;
+    selectAudio(): Promise<string | null>;
     selectDirectory(): Promise<string | null>;
+
+    // Full path of a file dropped onto the window (empty when it has none)
+    getPathForFile(file: File): string;
 
     // Image viewer window
     openImageViewer(imagePath: string, title: string): Promise<void>;

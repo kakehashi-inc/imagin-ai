@@ -12,7 +12,8 @@ Key features:
 - **Image Edit Mode**: Treat the prompt as an editing instruction applied to an attached reference image (supported on Nano Banana and GPT Image)
 - **Upscale / Layered SVG / Transparent Background**: Upscale attached images to 2K/4K/8K, output an editable layered SVG, and generate transparent PNGs with Nano Banana 3
 - **Video Generation**: Text-to-video, image-to-video, first/last-frame and subject-reference video with Gemini Omni Flash (3-15 seconds)
-- **Music Generation**: Text-to-music and image-to-music with Lyria 3 Clip and Lyria 3.5
+- **Music Generation**: Text-to-music and image-to-music with Lyria 3 Clip and Lyria 3.5, and songs of up to about 5 minutes with Lyria 4
+- **Reference Audio / Song Editing**: With Lyria 4, use an instrumental WAV / MP3 as a style reference or backing track, and edit generated songs (replace a passage, extend the ending, and more)
 - **Speech Generation (TTS)**: Text-to-speech with Gemini TTS, including style presets and built-in voices
 - **Reference Image Attachment**: Via file picker, drag & drop, or attaching a previous history result
 - **API Key Management**: Per-provider default key plus named custom keys, encrypted with Electron safeStorage; one-click provider switch from the title bar
